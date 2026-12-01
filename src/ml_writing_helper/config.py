@@ -208,7 +208,7 @@ _TASK_KEYS: Final[dict[str, tuple[str, ...]]] = {
     "img_conv": ("type", "mode", "src", "dst", "ext", "gray", "crop"),
     "copy": ("type", "mode", "src", "dst", "exts", "ext", "diff_sec", "sync_dst", "check_link"),
     "doc_conv": ("type", "mode", "src", "dst", "ext", "engine", "pattern", "header", "marp_header", "copy_exts",
-                 "diff_sec", "sync_dst", "check_link"),
+                 "diff_sec", "sync_dst", "check_link", "check_miss_bracket", "check_miss_brancket"),
     "scorm": ("type", "mode", "src", "dst", "pattern", "diff_sec"),
 }
 _TASK_KEYS_ANY: Final[tuple[str, ...]] = tuple(dict.fromkeys(k for keys in _TASK_KEYS.values() for k in keys))

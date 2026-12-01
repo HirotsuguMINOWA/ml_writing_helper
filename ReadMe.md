@@ -37,6 +37,24 @@ GitHub Actions builds Python 3.12 and 3.13 wheels for Linux x86_64, Windows
 AMD64, and macOS x86_64 and arm64. The macOS wheels are built on separate
 native Intel and Apple Silicon runners.
 
+## CI / CD (GitHub Actions)
+
+The `.github/workflows/build.yml` workflow runs three jobs:
+
+- **build-wheel** — builds wheels with `cibuildwheel` for each OS/arch in the matrix
+  (Linux x86_64, macOS Intel x86_64, macOS Apple Silicon arm64, Windows AMD64)
+  and uploads them as artifacts.
+- **test** — installs the `dev` extra and runs the unit tests
+  (`test/test_doc_conv.py` and `test/test_monitor_option.py`).
+- **release** — only on a `v*` tag: it waits for **both** `build-wheel` and `test`
+  to succeed, downloads the wheel artifacts, and publishes them as a GitHub
+  Release (with auto-generated release notes).
+
+Triggered on push to `main` / `master` / `dev`, on pull requests to those
+branches, on `v*` tags (which create the release), and via "Run workflow"
+(`workflow_dispatch`). The `release` job never runs without a passing build and
+test, so a failed test blocks publishing.
+
 ## Setup
 
 ### Requirements

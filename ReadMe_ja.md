@@ -37,6 +37,24 @@ GitHub Actions では、Python 3.12 および 3.13 向けに Linux x86_64、Wind
 AMD64、macOS x86_64 および arm64 の wheel をビルドします。macOS の wheel は、
 Intel と Apple Silicon のネイティブランナーで個別にビルドします。
 
+## CI / CD (GitHub Actions)
+
+`.github/workflows/build.yml` ワークフローは、次の 3 つのジョブを実行します。
+
+- **build-wheel** — `cibuildwheel` を用いて、マトリクス (Linux x86_64、macOS
+  Intel x86_64、macOS Apple Silicon arm64、Windows AMD64) の各 OS/アーキテクチャで
+  wheel をビルドし、成果物 (artifact) としてアップロードします。
+- **test** — `dev` 追加オプションをインストールし、ユニットテスト
+  (`test/test_doc_conv.py` と `test/test_monitor_option.py`) を実行します。
+- **release** — `v*` タグでのみ実行: `build-wheel` と **`test`** の両方が成功するまで
+  待機し、wheel 成果物を読み込んだうえで、GitHub Release として公開します
+  (リリースノートは自動生成)。
+
+`main` / `master` / `dev` ブランチへの push、それらのブランチ宛のプルリクエスト、
+`v*` タグ (リリースを作成)、「Run workflow」(`workflow_dispatch`) でトリガーされます。
+`release` ジョブはビルドとテストが成功しないと実行されないため、テスト失敗は
+公開をブロックします。
+
 ## セットアップ
 
 ### 必要条件
