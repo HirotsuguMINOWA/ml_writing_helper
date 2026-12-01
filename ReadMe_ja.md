@@ -145,7 +145,7 @@ ml_writing_helper --json --watch                                       # ./ml_wr
 | タスクキー     | 型                                         | 既定値          | 説明                                                                         |
 | -------------- | ------------------------------------------ | --------------- | ---------------------------------------------------------------------------- |
 | `type`         | `img_conv` / `copy` / `doc_conv` / `scorm` | 必須            | タスクの種類                                                                 |
-| `src`, `dst`   | パス                                       | 必須            | 監視対象ディレクトリ / 出力ディレクトリ (`dst` は存在しなければ作成されます) |
+| `src`, `dst`   | パス                                       | 必須            | 監視対象ディレクトリ / 出力ディレクトリ (copy の入力にはファイルも指定可。copy の出力先は事前に必要) |
 | `ext`          | 文字列                                     | `pdf`           | `img_conv` のみ。eps, pdf, png, jpg, jpeg, gif, bmp, tiff                    |
 | `gray`, `crop` | 真偽値                                     | `false`, `true` | `img_conv` のみ                                                              |
 | `exts`         | リスト                                     | `["bib"]`       | `copy` のみ。コピー対象の拡張子                                              |
@@ -183,6 +183,9 @@ ml_writing_helper --mode img_conv --ext pdf --gray
 
 # エクスポートした .bib を bib/ にコピー
 ml_writing_helper --mode copy --src ~/Documents/BibTexExported --dst bib
+
+# 指定した文献ファイルを bib/ にコピー
+ml_writing_helper --mode copy --src references/a.bib --src references/b.bib --dst bib
 
 # docs/**/*.md -> docs_out/**/*.pdf と .html
 ml_writing_helper --mode doc_conv --src docs --dst docs_out --ext pdf --ext html
@@ -225,13 +228,14 @@ ml_writing_helper --mode doc_conv --src docs --dst docs_out --dst backup/docs --
 
 | オプション   | 既定値 | 説明                                                                                                                            |
 | ----------- | ------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `--src SRC` | (必須) | SRC から変更されたファイルをコピー。繰り返し指定可                                                                              |
+| `--src SRC` | (必須) | コピー元のファイルまたはディレクトリ。繰り返し指定可                                                                            |
 | `--dst DST` | (必須) | 変更されたファイルを DST にコピー。繰り返し指定可: `--src` と順序でペアになるか、1 つの `--dst` にすべての `--src` が集約される |
 | `--ext EXT` | `bib`  | コピー対象の拡張子。繰り返し指定可                                                                                              |
 | `--sync-dst` | オフ | DST を SRC のフォルダー構成と一致させ、SRC に対応するファイルがない DST のファイルを削除 (下記参照)                              |
 | `--check-link` | オフ | SRC 配下の `.md` / `.html` 内の http(s) リンクを確認し、ステータス 200 以外を警告 (下記参照)                                  |
 
 - 動作変更: 以前のバージョンでは、すべてのファイルが DST 直下にフラットにコピーされていました (`docs/a/x.bib` → `out/x.bib`)。現在は `--sync-dst` を指定しなくても、SRC と同じ相対パスに配置されます。
+- ファイルを指定すると出力先ディレクトリに同名でコピーし、そのファイルだけを監視します。`--ext` は引き続き適用されます (既定値: `bib`)。ファイルとディレクトリは混在できます。ファイル指定時は `--sync-dst` を併用できません。出力先は事前に存在する必要があります。
 
 `--src` と `--dst` を複数回指定した場合は、次のように対応付けられます:
 

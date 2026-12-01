@@ -1082,9 +1082,9 @@ def _add_watch_args(parser: argparse.ArgumentParser) -> None:
         "scorm: --src (Markdown quiz file or dir)/--dst once each, --pattern repeatable",
     )
     _ = task.add_argument(
-        "--src", action="append", metavar="DIR",
+        "--src", action="append", metavar="PATH",
         help="source dir to watch (img_conv default: fig_src, doc_conv/scorm default: current dir). "
-             "scorm: a Markdown quiz file is also accepted",
+             "copy: files or dirs, repeatable. scorm: a Markdown quiz file is also accepted",
     )
     _ = task.add_argument(
         "--dst", action="append", metavar="DIR",
@@ -1316,8 +1316,8 @@ def _watch_config_from_cli(args: argparse.Namespace) -> WatchConfig:
         copy_exts = tuple(exts or DEFAULT_COPY_EXTS)
         for src_dir, dst_dir in zip(srcs, dsts):
             src = resolve_path(src_dir, root)
-            if not src.is_dir():
-                errors.append(f"--src のフォルダが見つかりません\n指定値: \"{src_dir}\"\n探した場所: {src}")
+            if not (src.is_dir() or src.is_file()):
+                errors.append(f"--src のファイルかフォルダが見つかりません\n指定値: \"{src_dir}\"\n探した場所: {src}")
             tasks.append(
                 CopyTaskConfig(
                     src=src, dst=resolve_path(dst_dir, root), exts=copy_exts, diff_sec=args.diff_sec,

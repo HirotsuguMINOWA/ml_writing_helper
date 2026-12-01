@@ -6,6 +6,7 @@ from typing import override
 
 from loguru import logger
 from typed_classproperties import cached_classproperty
+from watchdog.events import DirMovedEvent, FileMovedEvent
 
 from ml_writing_helper.dst_sync import iter_src_files, prune_dst
 from ml_writing_helper.enum_cls import TaskType
@@ -30,8 +31,12 @@ class CopyTask(ABCTaskRunner):
             # dst_suffixes: Sequence[str] = [""]
             # observer:EventHandler=FileSystemEventHandler
     ):
+        src_path = Path(src_dir_path)
+        self._src_file = src_path.resolve() if src_path.is_file() else None
+        if self._src_file is not None and sync_dst:
+            raise ValueError("sync_dst cannot be used with a file source")
         super().__init__(
-            src_dir_path=src_dir_path,
+            src_dir_path=self._src_file.parent if self._src_file is not None else src_path,
             dst_dir_path=dst_dir_path,
             diff_sec=diff_sec,
             wait_sec=wait_sec,
@@ -54,14 +59,19 @@ class CopyTask(ABCTaskRunner):
 
     @override
     def dst_file_path(self, update_file_path: Path) -> Path:
-        if self._dest_dir_path.suffix:
+        if not self._dest_dir_path.is_dir() and self._dest_dir_path.suffix:
             return self._dest_dir_path
         rel = Path(os.path.abspath(update_file_path)).relative_to(os.path.abspath(self._src_dir_path))
         return self._dest_dir_path / rel
 
     @override
     def run_all_target_files_in_target_dir(self) -> None:
-        if self._dest_dir_path.suffix:
+        if self._src_file is not None:
+            if not self._src_file.is_file():
+                raise FileNotFoundError(f"Source file does not exist: {self._src_file}")
+            self.run(self._src_file)
+            return
+        if not self._dest_dir_path.is_dir() and self._dest_dir_path.suffix:
             return super().run_all_target_files_in_target_dir()
         src_files = list(iter_src_files(self._src_dir_path, exclude=self._dest_dir_path))
         if self._sync_dst:
@@ -71,10 +81,21 @@ class CopyTask(ABCTaskRunner):
 
     @override
     def run(self, update_file_path: Path) -> None:
+        if self._src_file is not None and (
+            not update_file_path.is_file() or update_file_path.resolve() != self._src_file
+        ):
+            return
         # コピー対象の拡張子に関係なく、md/html のリンクを確認する
         if self._check_link:
             check_links(update_file_path)
         super().run(update_file_path=update_file_path)
+
+    @override
+    def on_moved(self, event: FileMovedEvent | DirMovedEvent) -> None:
+        if self._src_file is None:
+            super().on_moved(event)
+        elif not event.is_directory and not isinstance(event.dest_path, bytes):
+            self.run(Path(event.dest_path))
 
     @override
     def _run_internal(self, update_file_path: Path) -> None:
@@ -95,6 +116,7 @@ class CopyTask(ABCTaskRunner):
             return NotImplemented
         return (
                 self.task_type == other.task_type
+                and self._src_file == other._src_file
                 and self._dest_dir_path == other._dest_dir_path
                 and self._dst_suffixes == other._dst_suffixes
                 and self._sync_dst == other._sync_dst
@@ -110,6 +132,7 @@ class CopyTask(ABCTaskRunner):
             (
                 self.task_type,
                 self._src_dir_path,
+                self._src_file,
                 self._dest_dir_path,
                 src_suffixes,
                 dst_suffixes,

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import shutil
+import time
 import urllib.error
 from pathlib import Path
 
 import pytest
 from loguru import logger
+from watchdog.events import FileCreatedEvent, FileMovedEvent
+from watchdog.observers.polling import PollingObserver
 
 from ml_writing_helper import dst_sync, link_checker
 from ml_writing_helper import main as main_mod
@@ -289,6 +292,91 @@ def test_cli_mode_copy_missing_dst_stops(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ConfigError):
         _ = _watch_config_from_cli(_parse_cli_args(["--mode", "copy", "--src", "src", "--dst", "no_dst"]))
+
+
+def test_cli_copy_multiple_files_and_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _touch(tmp_path / "inputs" / "a.bib", "a")
+    _touch(tmp_path / "inputs" / "b.bib", "b")
+    _touch(tmp_path / "inputs" / "ignored.bib")
+    _touch(tmp_path / "folder" / "nested" / "c.bib", "c")
+    dst = tmp_path / "output.dir"
+    dst.mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    assert main_mod.main(["--mode", "copy", "--src", "inputs/a.bib", "--src", "inputs/b.bib",
+                          "--src", "folder", "--dst", "output.dir"]) == 0
+    assert (dst / "a.bib").read_text() == "a"
+    assert (dst / "b.bib").read_text() == "b"
+    assert (dst / "nested" / "c.bib").read_text() == "c"
+    assert not (dst / "ignored.bib").exists()
+
+
+def test_cli_copy_file_pairing_and_extension_filter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _touch(tmp_path / "a.bib", "a")
+    _touch(tmp_path / "b.txt", "b")
+    (tmp_path / "one").mkdir()
+    (tmp_path / "two").mkdir()
+    monkeypatch.chdir(tmp_path)
+    assert main_mod.main(["--mode", "copy", "--src", "a.bib", "--dst", "one",
+                          "--src", "b.txt", "--dst", "two", "--ext", "txt"]) == 0
+    assert not (tmp_path / "one" / "a.bib").exists()
+    assert (tmp_path / "two" / "b.txt").read_text() == "b"
+
+
+def test_copy_file_watches_only_selected_file_and_atomic_replacement(tmp_path: Path) -> None:
+    source = tmp_path / "source" / "a.bib"
+    other = source.parent / "other.bib"
+    dst = tmp_path / "dst"
+    _touch(source, "original")
+    _touch(other, "unrelated")
+    dst.mkdir()
+    task = CopyTask(src_dir_path=source, dst_dir_path=dst, src_suffixes=["bib"], diff_sec=0)
+    assert task.src_dir_path == source.parent
+    task.run_all_target_files_in_target_dir()
+    task.on_created(FileCreatedEvent(str(other)))
+    assert not (dst / other.name).exists()
+    replacement = source.parent / "temp"
+    _touch(replacement, "replaced")
+    replacement.replace(source)
+    task.on_moved(FileMovedEvent(str(replacement), str(source)))
+    assert (dst / source.name).read_text() == "replaced"
+
+
+def test_copy_file_config_and_sync_rejection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _touch(tmp_path / "a.bib")
+    (tmp_path / "dst").mkdir()
+    monkeypatch.chdir(tmp_path)
+    config = parse_config({"mode": "copy", "src": "a.bib", "dst": "dst"}, base_dir=tmp_path)
+    assert main_mod._run_watch_config(config) == 0
+    assert (tmp_path / "dst" / "a.bib").exists()
+    with pytest.raises(ConfigError):
+        _watch_config_from_cli(_parse_cli_args(["--mode", "copy", "--src", "a.bib",
+                                                "--dst", "dst", "--sync-dst"]))
+    with pytest.raises(ConfigError):
+        parse_config({"mode": "copy", "src": "a.bib", "dst": "dst", "sync_dst": True}, base_dir=tmp_path)
+
+
+def test_copy_file_polling_observer(tmp_path: Path) -> None:
+    source = tmp_path / "source" / "a.bib"
+    _touch(source, "original")
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    task = CopyTask(src_dir_path=source, dst_dir_path=dst, src_suffixes=["bib"], diff_sec=0, wait_sec=0)
+    task.run_all_target_files_in_target_dir()
+    observer = PollingObserver(timeout=0.1)
+    observer.schedule(task, str(task.src_dir_path), recursive=True)
+    observer.start()
+    try:
+        _touch(source.parent / "other.bib", "unrelated")
+        _touch(source, "changed")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and (dst / "a.bib").read_text() != "changed":
+            time.sleep(0.05)
+        assert (dst / "a.bib").read_text() == "changed"
+        assert not (dst / "other.bib").exists()
+    finally:
+        observer.stop()
+        observer.join()
 
 
 def test_cli_mode_img_conv_missing_dst_ok(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

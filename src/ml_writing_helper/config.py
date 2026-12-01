@@ -249,7 +249,10 @@ def validate_task_paths(task: TaskConfig) -> list[str]:
         reason = "ファイルが見つかりません" if task.dst.suffix else "フォルダが見つかりません"
         problems.append(f"「dst」の{reason}\n指定値: {_show(str(task.dst))}\n探した場所: {task.dst}")
     if isinstance(task, CopyTaskConfig) and task.sync_dst:
-        problem = sync_dst_problem(task.src, task.dst)
+        problem = (
+            "sync_dst（--sync-dst）では「src」にファイルを指定できません"
+            if task.src.is_file() else sync_dst_problem(task.src, task.dst)
+        )
         if problem:
             problems.append(problem)
     if isinstance(task, DocConvTaskConfig) and task.sync_dst:
@@ -311,7 +314,10 @@ def _parse_task(
         return _parse_scorm_task(t, where, check_paths, errors, n_errors, paths)
 
     if "src" in paths and check_paths:
-        problem = _dir_problem(f"{where}: 「src」の", t["src"], paths["src"])
+        if task_type == "copy" and paths["src"].is_file():
+            problem = None
+        else:
+            problem = _dir_problem(f"{where}: 「src」の", t["src"], paths["src"])
         if problem:
             errors.append(problem)
 

@@ -145,7 +145,7 @@ Multiple tasks can be defined in one file. Relative paths are resolved from `roo
 | Task key       | Type                                       | Default         | Description                                                                   |
 | -------------- | ------------------------------------------ | --------------- | ----------------------------------------------------------------------------- |
 | `type`         | `img_conv` / `copy` / `doc_conv` / `scorm` | required        | Task kind                                                                     |
-| `src`, `dst`   | path                                       | required        | Watched dir / output dir (`dst` is created if missing)                        |
+| `src`, `dst`   | path                                       | required        | Watched dir / output dir (copy also accepts a source file; copy destination must exist) |
 | `ext`          | string                                     | `pdf`           | `img_conv` only. eps, pdf, png, jpg, jpeg, gif, bmp, tiff                     |
 | `gray`, `crop` | bool                                       | `false`, `true` | `img_conv` only                                                               |
 | `exts`         | list                                       | `["bib"]`       | `copy` only. Extensions to copy                                               |
@@ -183,6 +183,9 @@ ml_writing_helper --mode img_conv --ext pdf --gray
 
 # copy exported .bib into bib/
 ml_writing_helper --mode copy --src ~/Documents/BibTexExported --dst bib
+
+# copy selected bibliography files into bib/
+ml_writing_helper --mode copy --src references/a.bib --src references/b.bib --dst bib
 
 # docs/**/*.md -> docs_out/**/*.pdf and .html
 ml_writing_helper --mode doc_conv --src docs --dst docs_out --ext pdf --ext html
@@ -227,13 +230,14 @@ This mode copies the files of src path into the dest path. The subfolder structu
 
 | Option        | Default    | Description                                                                                                   |
 | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------- |
-| `--src SRC`   | (required) | Copy changed files from SRC. Repeatable                                                                       |
+| `--src SRC`   | (required) | Source file or directory. Repeatable                                                                          |
 | `--dst DST`   | (required) | Copy changed files to DST. Repeatable: paired with `--src` in order, or a single `--dst` receives all `--src` |
 | `--ext EXT`   | `bib`      | Extension to copy. Repeatable                                                                                 |
 | `--sync-dst`  | off        | Make DST match the SRC folder layout and delete DST files that have no SRC counterpart (see below)            |
 | `--check-link`| off        | Warn about http(s) links in `.md` / `.html` files under SRC that do not return status 200 (see below)         |
 
 - Behavior change: earlier versions copied every file flat into DST (`docs/a/x.bib` → `out/x.bib`). Files are now placed at the same relative path as in SRC, even without `--sync-dst`.
+- A source file is copied by name into a destination directory; only that file is watched. `--ext` still applies (default: `bib`). Source files and directories can be mixed. `--sync-dst` cannot be used with a source file. The destination must already exist.
 
 When `--src` and `--dst` are given multiple times, they are matched as follows:
 
