@@ -6,7 +6,7 @@ The commit message should translated into ENGLISH!
 # Other
 
 - The project file is `./pyproject.toml`
-
+- Commit with `VERSION.txt`
 
 # If you change codes, please update ReadMe files
 
