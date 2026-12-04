@@ -108,7 +108,11 @@ class SlideAndImgConverter:
             cmd = [cmd_path, "-charset", "UTF-8", "-o", tmp_pl.as_posix(), f"-t{render_fmt[1:]}", src_pl.as_posix()]
             logger.info(f"CMD(Converting with {cls._cmd_plantuml}):{' '.join(cmd)}")
             # !include の相対PATHがsrcファイル基準で解決されるようcwdを指定
-            res = subprocess.run(cmd, capture_output=True, text=True, cwd=src_pl.parent)
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, cwd=src_pl.parent)
+            except Exception as e:
+                logger.error(f"PlantUML conversion failed({src_pl.name}): {e}")
+                return None
             if res.returncode != 0:
                 logger.error(f"PlantUML conversion failed({src_pl.name}): {(res.stderr or res.stdout).strip()}")
                 return None
