@@ -5,6 +5,7 @@
         "markdown"
     ],
     "python.analysis.typeCheckingMode": "off",
+    "windowColors.baseColor": "#6b6b15",
     "workbench.colorCustomizations": {
         "activityBar.background": "#4D4D0F",
         "titleBar.activeBackground": "#6C6C15",
@@ -17,7 +18,5 @@
         "statusBar.debuggingForeground": "#FBFBEA",
         "statusBar.noFolderBackground": "#4D4D0F",
         "statusBar.noFolderForeground": "#FBFBEA"
-    },
-    "window.title": "ML Writing Helper",
-    "windowColors.baseColor": "#6b6b15"
+    }
 }

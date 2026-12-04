@@ -401,7 +401,6 @@ wheels = [
 
 [[package]]
 name = "ml-writing-helper"
-version = "0.11.1"
 source = { editable = "." }
 dependencies = [
     { name = "debtcollector" },

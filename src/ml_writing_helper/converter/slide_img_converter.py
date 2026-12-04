@@ -1,3 +1,4 @@
+import re
 import shlex
 import shutil
 import subprocess
@@ -192,70 +193,32 @@ class SlideAndImgConverter:
     #     # return path_dst
 
     @classmethod
-    # def conv_mermaid(cls, src_pl: Path, dst_pl: Path, to_fmt=".svg") -> tuple[bool, Path]:
     def conv_mermaid(cls, src_pl: Path, dst_pl: Path) -> tuple[bool, Path | None]:
-        """
-        Mermaid(*_mermaid.md) Conversion
-        mermaid markdownを変換
-        - dst_dir: cwdに生成されるので、生成時にchdirで出力先を調整しなければならない。
-        :param src_pl:
-        :param dst_pl:
-        :param to_fmt:
-        :return:
-        """
-        # Check on format
-        if dst_pl.suffix not in (".svg", ".png", ".pdf"):
+        """Render a Mermaid source to SVG, PNG or PDF with Mermaid CLI."""
+        if dst_pl.suffix.lower() not in cls.mermaid_fmt_in:
             logger.error("Cannot convert file type:%s. Skipped" % dst_pl.suffix)
             return False, None
 
-        """ Check exists of mermaid-cli """
-        cmd_name_mermaid = "mmdc"
-        cmd_name_mermaid = shutil.which(cmd_name_mermaid)
-        if cmd_name_mermaid == "":
-            msg = """
-                    mermaidコマンドに当たるmmdcにpathが通っていません。
-                    要PATH通し/インスト（下記参考）
-                    npm install -g mermaid
-                    npm install -g mermaid.cli
-                    """
-            logger.error(msg)
+        cmd_name_mermaid = shutil.which("mmdc")
+        if cmd_name_mermaid is None:
+            logger.error("mmdc not found. Install Mermaid CLI: npm install -g @mermaid-js/mermaid-cli")
             return False, None
 
-        """  
-        Usage: mmdc [options]
-
-        Options:
-          -V, --version                                   output the version number
-          -t, --theme [theme]                             Theme of the chart, could be default, forest, dark or neutral. Optional. Default: default (default: "default")
-          -w, --width [width]                             Width of the page. Optional. Default: 800 (default: "800")
-          -H, --height [height]                           Height of the page. Optional. Default: 600 (default: "600")
-          -i, --input <input>                             Input mermaid file. Required.
-          -o, --output [output]                           Output file. It should be either svg, png or pdf. Optional. Default: input + ".svg"
-          -b, --backgroundColor [backgroundColor]         Background color. Example: transparent, red, '#F0F0F0'. Optional. Default: white
-          -c, --configFile [configFile]                   JSON configuration file for mermaid. Optional
-          -C, --cssFile [cssFile]                         CSS file for the page. Optional
-          -p --puppeteerConfigFile [puppeteerConfigFile]  JSON configuration file for puppeteer. Optional
-          -h, --help                                      output usage information
-        """
-
-        # dst_pl_full, _ = cls.util_update_dst_path(base_dst_pl=dst_pl, fname_str_or_pl=src_pl, fmt=to_fmt)
-
-        cmd = "{cmd_mmdc} -i {src_path} -o {dst_fullpath_ok}".format(
-            cmd_mmdc=cmd_name_mermaid,
-            dst_fullpath_ok=dst_pl,
-            src_path=src_pl.as_posix(),
-        )
-        # FIXME:
-        out_msg = cls._run_cmd(cmd=cmd, short_msg="Converting mermaid file")
-        # # Move generated file
-        # gen_path = src_pl.with_name(dst_pl.name)
-        # shutil.move(gen_path, dst_pl)
-        if out_msg != "":
-            logger.error("Failed conversion into mermaid image:%s" % src_pl)
+        cmd = [cmd_name_mermaid, "-i", str(src_pl.resolve()), "-o", str(dst_pl.resolve())]
+        logger.info(f"CMD(Converting Mermaid): {shlex.join(cmd)}")
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, cwd=src_pl.resolve().parent)
+        except OSError as e:
+            logger.error(f"Mermaid conversion failed ({src_pl}): {e}")
             return False, None
-        else:
-            logger.info("Succeeded conversion on mermaid:%s" % src_pl)
-            return True, dst_pl
+        if result.returncode != 0:
+            logger.error(f"Mermaid conversion failed ({src_pl}): {(result.stderr or result.stdout).strip()}")
+            return False, None
+        if not dst_pl.is_file() or dst_pl.stat().st_size == 0:
+            logger.error(f"Mermaid output not found or empty: {dst_pl}")
+            return False, None
+        logger.info(f"Succeeded conversion on Mermaid: {src_pl}")
+        return True, dst_pl
 
     @classmethod
     def conv_pandoc(cls, src: Path, dst: Path) -> None:
@@ -296,6 +259,15 @@ class SlideAndImgConverter:
             return bg
         else:
             return im
+
+    @classmethod
+    def convert_for_eps(cls, im: Image.Image) -> Image.Image:
+        """EPS 保存に対応するモードへ画像を正規化する."""
+        if im.mode in ("L", "RGB", "CMYK"):
+            return im
+        if im.mode in ("RGBA", "LA", "P"):
+            return cls.remove_transparency(im.convert("RGBA")).convert("RGB")
+        return im.convert("RGB")
 
     @classmethod
     def conv_manipulation_img(
@@ -354,24 +326,16 @@ class SlideAndImgConverter:
             if do_trim:
                 dst_im = img_crop(image=dst_im)
 
-            if src_pl.suffix.lower() == dst_pl.suffix.lower:
+            if src_pl.suffix.lower() == dst_pl.suffix.lower():
                 logger.info("同一拡張子なので画像変換はしません。trimは実施するかも")
                 return
 
             if dst_pl.suffix == ".eps":
-                if dst_im.mode not in ("L", "RGB", "CMYK"):
-                    """ 透過画像・パレット画像(P等)を解除? """
-                    # https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html?highlight=eps#eps
-                    logger.warning(
-                        f'[Try conversion] Current figure mode "{dst_im.mode}" cannot be directly saved to .eps and should be converted (e.g. to "RGB")')
-                    dst_im = cls.remove_transparency(dst_im.convert("RGBA"))
-                    # dst_im = dst_im[:, :, 0:2]
-                    dst_im = dst_im.convert("RGB")
-                if dst_im.mode not in ("L", "RGB", "CMYK"):
-                    logger.error(
-                        f'Failed: Current img mode "{dst_im.mode}" cannot be directly saved to .eps and tried to be converted (e.g. to "RGB")')
-                else:
-                    logger.info("Succeed? to RGB")
+                original_mode = dst_im.mode
+                dst_im = cls.convert_for_eps(dst_im)
+                if original_mode != dst_im.mode:
+                    logger.info(
+                        f'Converted EPS source figure mode "{original_mode}" to "{dst_im.mode}"')
 
             if gray:
                 """ Convert to gray img """
@@ -390,47 +354,59 @@ class SlideAndImgConverter:
             src_pl: Path,
             dst_pl: Path,
             gray: bool = False,
+            is_crop: bool = True,
     ) -> tuple[bool, Path | None]:
-        """
-        mermaid markdownを変換 及び 特定のformatへ変換する
-        :param src_pl:
-        :param dst_pl:
-        :param gray:
-        :return: Success?, Output file's path
-        """
-        if dst_pl.suffix in cls.mermaid_fmt_in:
-            tmp_fmt = dst_pl.suffix
-        else:
-            tmp_fmt = ".png"  # ImageMagickが対応しておりcropが利くフォーマット
-        # base_dst_pl filename
-        # dst_fname = base_dst_pl.stem
-        # dst_pl_full, _ = cls.util_update_dst_path(base_dst_pl=dst_pl, fname_str_or_pl=src_pl, fmt=tmp_fmt)
-        # Conversion
-        res, tmp_dst_pl = cls.conv_mermaid(src_pl=src_pl, dst_pl=dst_pl)  # ,
-        # to_fmt=tmp_fmt)
-        """ Conversion: mermaid """
-        if not res:
-            return False, None
-        if tmp_dst_pl is None:
-            logger.error(f"Fail! {tmp_dst_pl} is NONE")
-            return False, None
-        """ Cropping image """
-        tmp_dst_pl = cls.crop_all_fmt(src_img_pl=tmp_dst_pl, dst_pl=dst_pl)
-        if tmp_dst_pl is None:
-            logger.error("Failed crop: %s" % src_pl)
+        """Convert a Mermaid diagram, keeping PDF/EPS vector output where possible."""
+        dst_fmt = dst_pl.suffix.lower()
+        if dst_fmt == ".svg" and gray:
+            logger.error("Grayscale Mermaid SVG output is not supported")
             return False, None
 
-        if src_pl.suffix.lower() == dst_pl.suffix.lower():
-            return True, tmp_dst_pl
+        with tempfile.TemporaryDirectory(prefix="ml_writing_helper-mermaid-") as tmp:
+            tmp_dir = Path(tmp)
+            render_src = src_pl
+            if src_pl.suffix.lower() == ".md":
+                blocks = re.findall(r"```[ \t]*mermaid[ \t]*\r?\n(.*?)```",
+                                    src_pl.read_text(encoding="utf-8"), re.DOTALL | re.IGNORECASE)
+                if len(blocks) != 1:
+                    logger.error(f"Expected exactly one Mermaid block in {src_pl}; found {len(blocks)}")
+                    return False, None
+                render_src = tmp_dir / "diagram.mmd"
+                render_src.write_text(blocks[0], encoding="utf-8")
 
-        """ Image conversion"""
-        tmp_dst_pl = cls.conv_manipulation_img(
-            src_pl=tmp_dst_pl, dst_pl=dst_pl, gray=gray
-        )
-        if tmp_dst_pl is None:
-            return False, None
-        else:
-            return True, tmp_dst_pl
+            render_fmt = ".png" if gray or dst_fmt not in (".svg", ".pdf", ".eps") else (
+                ".pdf" if dst_fmt == ".eps" else dst_fmt
+            )
+            rendered = tmp_dir / f"diagram{render_fmt}"
+            success, _ = cls.conv_mermaid(render_src, rendered)
+            if not success:
+                return False, None
+
+            output = tmp_dir / f"output{dst_fmt}"
+            if dst_fmt == ".eps" and not gray:
+                pdftops = shutil.which("pdftops")
+                if pdftops is None:
+                    logger.error("pdftops not found. Install Poppler to convert Mermaid to EPS.")
+                    return False, None
+                cmd = [pdftops, "-eps", "-f", "1", "-l", "1", str(rendered), str(output)]
+                try:
+                    result = subprocess.run(cmd, capture_output=True, text=True)
+                except OSError as e:
+                    logger.error(f"PDF to EPS conversion failed ({src_pl}): {e}")
+                    return False, None
+                if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+                    logger.error(f"PDF to EPS conversion failed ({src_pl}): {(result.stderr or result.stdout).strip()}")
+                    return False, None
+            elif render_fmt == ".png":
+                with Image.open(rendered) as image:
+                    image = cls.remove_transparency(image.convert("RGBA")).convert("L" if gray else "RGB")
+                    if is_crop:
+                        image = img_crop(image)
+                    image.save(output)
+            else:
+                output = rendered
+            shutil.move(output, dst_pl)
+        return True, dst_pl
 
     @classmethod
     def crop_all_fmt(cls, src_img_pl: Path, dst_pl: Path) -> Path:
@@ -717,6 +693,9 @@ class ImgConvInputType(StrEnum):
     gif = "gif"  # TODO: GIFは可？
     pu = "pu"  # PlantUML
     puml = "puml"  # PlantUML
+    mmd = "mmd"
+    mermaid = "mermaid"
+    md = "md"
 
 
 class ImgConvOutputType(StrEnum):

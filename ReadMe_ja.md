@@ -213,6 +213,7 @@ ml_writing_helper --mode doc_conv --src docs --dst docs_out --dst backup/docs --
 このモードは、src パスの画像 (例: .pptx, .png, .puml) を、指定の形式 (例: .eps, .pdf) で dst パスへ変換します。
 
 - PlantUML (.pu/.puml): `plantuml` コマンドが必要です。png/pdf/eps は PlantUML が直接出力し (pdf/eps はベクター形式を維持)、jpg/jpeg/gif/bmp/tiff および `--gray` 指定時は PNG を経由して変換します。切り抜きは行いません (PlantUML の出力には外側の余白がないため)。1 ファイルに複数の図がある場合は最初の図のみ出力します。
+- Mermaid (.mmd、.mermaid、または Mermaid コードブロックを1つだけ含む `*_mermaid.md`): Mermaid CLI (`npm install -g @mermaid-js/mermaid-cli`) とそのブラウザーが必要です。EPS には Poppler の `pdftops` も必要です。PDF と EPS はベクター形式を維持し、その他の画像形式と `--gray` では PNG を経由します。`--no-crop` はラスタ画像の追加切り抜きを無効にします。PDF と EPS は Mermaid の図に合わせたページを使用します。
 
 | オプション  | 既定値    | 説明                                                  |
 | ----------- | --------- | ----------------------------------------------------- |
@@ -474,6 +475,10 @@ json タスクのキー（`"type": "scorm"`）: `src`（必須）、`dst`（既�
 
 1. 形式として `pdf` を使っている場合は、**`.png`** に変更してください。
     1. 現行バージョンでは pdf ファイルの切り抜きが失敗します。
+
+### EPS 変換
+
+画像から EPSへ変換する際、EPS が直接保存できない RGBA、グレースケール＋アルファ、パレットなどの Pillow モードは RGB または L に正規化されます。透過部分は白色で合成されます。
 
 ## PowerPoint ファイルから画像 (PDF 含む) への変換で画質が低い
 

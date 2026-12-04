@@ -1,0 +1,99 @@
+"""Mermaid image conversion and source discovery."""
+from pathlib import Path
+from subprocess import CompletedProcess
+
+import pytest
+from PIL import Image, ImageDraw
+
+from ml_writing_helper.converter.slide_img_converter import SlideAndImgConverter
+from ml_writing_helper.task_runner.img_conv_runner import ImgConvTaskStruct
+
+
+@pytest.fixture
+def fake_tools(monkeypatch: pytest.MonkeyPatch):
+    calls = []
+
+    def which(name: str) -> str | None:
+        return f"/tools/{name}" if name in ("mmdc", "pdftops") else None
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[0].endswith("mmdc"):
+            output = Path(cmd[cmd.index("-o") + 1])
+            if output.suffix == ".png":
+                image = Image.new("RGB", (20, 20), "white")
+                ImageDraw.Draw(image).rectangle((5, 5, 14, 14), fill="black")
+                image.save(output)
+            else:
+                output.write_bytes(b"rendered")
+        else:
+            Path(cmd[-1]).write_bytes(b"%!PS-Adobe-3.0 EPSF-3.0\n")
+        return CompletedProcess(cmd, 0, stdout="Rendering complete", stderr="")
+
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.shutil.which", which)
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.subprocess.run", run)
+    return calls
+
+
+def test_discovery_and_vector_eps(tmp_path: Path, fake_tools) -> None:
+    src = tmp_path / "source folder"
+    dst = tmp_path / "output folder"
+    (src / "nested").mkdir(parents=True)
+    dst.mkdir()
+    (src / "a.mermaid").write_text("graph TD\n A-->B", encoding="utf-8")
+    (src / "nested" / "b.mmd").write_text("graph TD\n A-->B", encoding="utf-8")
+    (src / "c_mermaid.md").write_text("```mermaid\ngraph TD\n A-->B\n```\n", encoding="utf-8")
+    (src / "ignored.md").write_text("# Not a diagram", encoding="utf-8")
+
+    runner = ImgConvTaskStruct(src_dir_path=src, dst_dir_path=dst, dst_suffix="eps")
+    runner.run_all_target_files_in_target_dir()
+    for relative in ("a.eps", "nested/b.eps", "c_mermaid.eps"):
+        assert (dst / relative).read_bytes().startswith(b"%!PS-Adobe")
+    assert not (dst / "ignored.eps").exists()
+    assert len(fake_tools) == 6
+    assert all("-eps" in call for call in fake_tools if call[0].endswith("pdftops"))
+    assert all(Path(call[call.index("-o") + 1]).suffix == ".pdf"
+               for call in fake_tools if call[0].endswith("mmdc"))
+
+
+@pytest.mark.parametrize(("crop", "size"), [(True, (10, 10)), (False, (20, 20))])
+def test_raster_gray_and_crop(tmp_path: Path, fake_tools, crop: bool, size: tuple[int, int]) -> None:
+    src = tmp_path / "source.mmd"
+    src.write_text("graph TD\n A-->B", encoding="utf-8")
+    dst = tmp_path / "out.png"
+    assert SlideAndImgConverter.conv_mermaid_with_crop(src, dst, gray=True, is_crop=crop) == (True, dst)
+    with Image.open(dst) as image:
+        assert image.mode == "L"
+        assert image.size == size
+
+
+def test_missing_cli_and_failed_process_preserve_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "source.mmd"
+    src.write_text("graph TD\n A-->B", encoding="utf-8")
+    dst = tmp_path / "out.eps"
+    dst.write_bytes(b"previous")
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.shutil.which", lambda name: None)
+    assert SlideAndImgConverter.conv_mermaid_with_crop(src, dst) == (False, None)
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.shutil.which", lambda name: "/tools/mmdc")
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.subprocess.run",
+                        lambda cmd, **kwargs: CompletedProcess(cmd, 1, stdout="", stderr="syntax error"))
+    assert SlideAndImgConverter.conv_mermaid_with_crop(src, dst) == (False, None)
+    assert dst.read_bytes() == b"previous"
+
+
+def test_markdown_rejects_multiple_diagrams(tmp_path: Path, fake_tools) -> None:
+    src = tmp_path / "example_mermaid.md"
+    src.write_text("```mermaid\ngraph TD\n```\n```mermaid\ngraph LR\n```", encoding="utf-8")
+    assert SlideAndImgConverter.conv_mermaid_with_crop(src, tmp_path / "out.eps") == (False, None)
+    assert fake_tools == []
+
+
+def test_missing_pdftops_preserves_output(tmp_path: Path, fake_tools, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "source.mmd"
+    src.write_text("graph TD\n A-->B", encoding="utf-8")
+    dst = tmp_path / "out.eps"
+    dst.write_bytes(b"previous")
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.shutil.which",
+                        lambda name: "/tools/mmdc" if name == "mmdc" else None)
+    assert SlideAndImgConverter.conv_mermaid_with_crop(src, dst) == (False, None)
+    assert dst.read_bytes() == b"previous"

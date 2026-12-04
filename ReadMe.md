@@ -215,6 +215,7 @@ Available in every mode (e.g. `ml_writing_helper --mode copy --src a --dst b --l
 This mode converts src path's images (e.g.: .pptx, .png, .puml) into dest path with format (e.g.: .eps, .pdf)
 
 - PlantUML (.pu/.puml): needs the `plantuml` command. png/pdf/eps are output directly by PlantUML (pdf/eps keep vector), while jpg/jpeg/gif/bmp/tiff and `--gray` go through a PNG rendering. Cropping is not applied (PlantUML output has no outer margin). If one file has multiple diagrams, only the first one is output.
+- Mermaid (.mmd, .mermaid, or `*_mermaid.md` containing exactly one fenced Mermaid block): install Mermaid CLI (`npm install -g @mermaid-js/mermaid-cli`) and its browser. EPS also requires Poppler's `pdftops`. PDF and EPS retain vector output; other image formats and `--gray` use a PNG intermediate. `--no-crop` disables extra trimming of raster output; PDF and EPS use Mermaid's fitted page.
 
 | Option      | Default   | Description                                             |
 | ----------- | --------- | ------------------------------------------------------- |
@@ -474,6 +475,10 @@ Install requirements
 
 1. If you use format `pdf`, change to **`.png`**.
     1. Current version fails to crop pdf files.
+
+### EPS conversion
+
+During image-to-EPS conversion, RGBA, grayscale-alpha, palette, and other Pillow modes that EPS does not accept directly are normalized to RGB or L. Transparent areas are composited onto white.
 
 ## PowerPoint file to image(PDF included) has low quality
 

@@ -198,11 +198,13 @@ class ImgConvTaskStruct(ABCTaskRunner):
                 """
                 logger.debug("Start converting: plantUML")
                 _ = SlideAndImgConverter.plantuml2img(src_pl=src_pl, dst_pl=dst_pl, gray=gray)
-            elif src_pl.name.endswith("_mermaid") and src_pl.suffix.lower() == ".md" or src_pl.suffix.lower() == ".mmd":
+            elif src_pl.suffix.lower() in (".mmd", ".mermaid") or (
+                    src_pl.suffix.lower() == ".md" and src_pl.stem.endswith("_mermaid")
+            ):
                 logger.info(f"Mermaid conversion: {src_pl}")
                 SlideAndImgConverter.conv_mermaid_with_crop(
-                    src_pl=src_pl, dst_pl=dst_pl, gray=gray
-                )  # , to_fmt=to_fmt)
+                    src_pl=src_pl, dst_pl=dst_pl, gray=gray, is_crop=is_crop
+                )
             else:
                 logger.info("未処理ファイル:%s" % src_pl)
 

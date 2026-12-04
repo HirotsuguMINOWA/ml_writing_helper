@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from ml_writing_helper.converter.slide_img_converter import ImgConvInputType
+from ml_writing_helper.converter.slide_img_converter import (
+    ImgConvInputType,
+    SlideAndImgConverter,
+)
 from ml_writing_helper.task_runner.img_conv_runner import ImgConvTaskStruct
 
 FIG_SAMPLE = Path(__file__).resolve().parent / "fig_sample"
@@ -48,3 +51,28 @@ def test_plantuml_gray(tmp_path: Path) -> None:
 
     with Image.open(dst / "test_puml.png") as im:
         assert im.mode == "L"
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_eps_conversion_normalizes_unsupported_modes(tmp_path: Path, mode: str) -> None:
+    src = tmp_path / "source.png"
+    dst = tmp_path / "converted.eps"
+
+    if mode == "RGBA":
+        im = Image.new("RGBA", (20, 10), (255, 0, 0, 128))
+    elif mode == "LA":
+        im = Image.new("LA", (20, 10), (128, 128))
+    elif mode == "P":
+        im = Image.new("P", (20, 10), 0)
+        im.putpalette([255, 255, 255] + [0, 0, 0] * 255)
+    im.save(src)
+
+    out = SlideAndImgConverter.conv_manipulation_img(
+        src_pl=src,
+        dst_pl=dst,
+        do_trim=False,
+    )
+
+    assert out == dst
+    assert dst.is_file()
+    assert dst.stat().st_size > 0
