@@ -193,6 +193,50 @@ class SlideAndImgConverter:
     #     # return path_dst
 
     @classmethod
+    def _conv_mermaid_playwright(cls, src_pl: Path, dst_pl: Path) -> bool:
+        """Render Mermaid with the bundled mermaid.js in headless Chromium (no Node.js needed)."""
+        from ml_writing_helper.converter.doc_converter import playwright_available
+
+        if not playwright_available():
+            return False
+        from playwright.sync_api import sync_playwright
+
+        js_pl = Path(__file__).parent / "assets" / "mermaid.min.js"
+        code = src_pl.read_text(encoding="utf-8")
+        fmt = dst_pl.suffix.lower()
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                page = browser.new_page(device_scale_factor=3)
+                page.set_content('<html><body style="margin:0;background:white"><div id="out"></div></body></html>')
+                page.add_script_tag(path=str(js_pl))
+                svg = page.evaluate(
+                    """async (code) => {
+                        mermaid.initialize({startOnLoad: false});
+                        return (await mermaid.render('mmd', code)).svg;
+                    }""",
+                    code,
+                )
+                if fmt == ".svg":
+                    dst_pl.write_text(svg, encoding="utf-8")
+                else:
+                    page.evaluate("(svg) => { document.getElementById('out').innerHTML = svg; }", svg)
+                    box = page.evaluate(
+                        """() => { const r = document.querySelector('#out svg').getBoundingClientRect();
+                                   return [Math.ceil(r.width), Math.ceil(r.height)]; }"""
+                    )
+                    if fmt == ".png":
+                        page.locator("#out svg").screenshot(path=str(dst_pl))
+                    else:
+                        page.pdf(path=str(dst_pl), width=f"{box[0]}px", height=f"{box[1]}px",
+                                 print_background=True, page_ranges="1")
+                browser.close()
+        except Exception as e:
+            logger.error(f"Mermaid conversion with bundled mermaid.js failed ({src_pl}): {e}")
+            return False
+        return True
+
+    @classmethod
     def conv_mermaid(cls, src_pl: Path, dst_pl: Path) -> tuple[bool, Path | None]:
         """Render a Mermaid source to SVG, PNG or PDF with Mermaid CLI."""
         if dst_pl.suffix.lower() not in cls.mermaid_fmt_in:
@@ -200,20 +244,23 @@ class SlideAndImgConverter:
             return False, None
 
         cmd_name_mermaid = shutil.which("mmdc")
-        if cmd_name_mermaid is None:
-            logger.error("mmdc not found. Install Mermaid CLI: npm install -g @mermaid-js/mermaid-cli")
-            return False, None
-
-        cmd = [cmd_name_mermaid, "-i", str(src_pl.resolve()), "-o", str(dst_pl.resolve())]
-        logger.info(f"CMD(Converting Mermaid): {shlex.join(cmd)}")
-        try:
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd=src_pl.resolve().parent)
-        except OSError as e:
-            logger.error(f"Mermaid conversion failed ({src_pl}): {e}")
-            return False, None
-        if result.returncode != 0:
-            logger.error(f"Mermaid conversion failed ({src_pl}): {(result.stderr or result.stdout).strip()}")
-            return False, None
+        if cmd_name_mermaid is not None:
+            cmd = [cmd_name_mermaid, "-i", str(src_pl.resolve()), "-o", str(dst_pl.resolve())]
+            logger.info(f"CMD(Converting Mermaid): {shlex.join(cmd)}")
+            try:
+                result = subprocess.run(cmd, capture_output=True, text=True, cwd=src_pl.resolve().parent)
+            except OSError as e:
+                result = None
+                logger.warning(f"mmdc failed to start ({e}). Falling back to bundled mermaid.js")
+            if result is not None and result.returncode != 0:
+                logger.warning(
+                    f"mmdc failed ({(result.stderr or result.stdout).strip()[:200]}). "
+                    "Falling back to bundled mermaid.js"
+                )
+                dst_pl.unlink(missing_ok=True)
+        if cmd_name_mermaid is None or not dst_pl.is_file() or dst_pl.stat().st_size == 0:
+            if not cls._conv_mermaid_playwright(src_pl, dst_pl):
+                return False, None
         if not dst_pl.is_file() or dst_pl.stat().st_size == 0:
             logger.error(f"Mermaid output not found or empty: {dst_pl}")
             return False, None
@@ -348,6 +395,15 @@ class SlideAndImgConverter:
                 dst_im.save(dst_pl.as_posix())
         return dst_pl
 
+    @staticmethod
+    def _pdf_to_raster_eps(pdf_pl: Path, eps_pl: Path, dpi: int = 300) -> None:
+        """Poppler-free fallback: rasterize the first PDF page with PyMuPDF and save it as EPS."""
+        import pymupdf
+
+        with pymupdf.open(pdf_pl) as doc:
+            pix = doc[0].get_pixmap(dpi=dpi, alpha=False)
+        Image.frombytes("RGB", (pix.width, pix.height), pix.samples).save(eps_pl, lossless=True)
+
     @classmethod
     def conv_mermaid_with_crop(
             cls,
@@ -386,17 +442,23 @@ class SlideAndImgConverter:
             if dst_fmt == ".eps" and not gray:
                 pdftops = shutil.which("pdftops")
                 if pdftops is None:
-                    logger.error("pdftops not found. Install Poppler to convert Mermaid to EPS.")
-                    return False, None
-                cmd = [pdftops, "-eps", "-f", "1", "-l", "1", str(rendered), str(output)]
-                try:
-                    result = subprocess.run(cmd, capture_output=True, text=True)
-                except OSError as e:
-                    logger.error(f"PDF to EPS conversion failed ({src_pl}): {e}")
-                    return False, None
-                if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
-                    logger.error(f"PDF to EPS conversion failed ({src_pl}): {(result.stderr or result.stdout).strip()}")
-                    return False, None
+                    logger.warning("pdftops (Poppler) not found. Falling back to raster EPS (300 dpi).")
+                    try:
+                        cls._pdf_to_raster_eps(rendered, output)
+                    except Exception as e:
+                        logger.error(f"PDF to EPS conversion failed ({src_pl}): {e}")
+                        return False, None
+                else:
+                    cmd = [pdftops, "-eps", "-f", "1", "-l", "1", str(rendered), str(output)]
+                    try:
+                        result = subprocess.run(cmd, capture_output=True, text=True)
+                    except OSError as e:
+                        logger.error(f"PDF to EPS conversion failed ({src_pl}): {e}")
+                        return False, None
+                    if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+                        logger.error(
+                            f"PDF to EPS conversion failed ({src_pl}): {(result.stderr or result.stdout).strip()}")
+                        return False, None
             elif render_fmt == ".png":
                 with Image.open(rendered) as image:
                     image = cls.remove_transparency(image.convert("RGBA")).convert("L" if gray else "RGB")

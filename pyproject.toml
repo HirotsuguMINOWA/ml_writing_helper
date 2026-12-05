@@ -14,6 +14,7 @@ dependencies = [
     "pdf2image>=1.16.0",
     "typed-classproperties",
     "simple-parsing",
+    "playwright>=1.40.0",
 ]
 name = "ml_writing_helper"
 # version = "0.11.1"
@@ -43,6 +44,8 @@ ml_writing_helper = "ml_writing_helper.main:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
+[tool.setuptools.package-data]
+"ml_writing_helper.converter" = ["assets/*.js"]
 [tool.setuptools.dynamic]
 version = { file = "VERSION.txt" }
 [tool.setuptools.packages.find]
