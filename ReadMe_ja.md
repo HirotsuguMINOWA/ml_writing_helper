@@ -220,11 +220,12 @@ ml_writing_helper --mode doc_conv --src docs --dst docs_out --dst backup/docs --
 | ----------- | --------- | ----------------------------------------------------- |
 | `--src SRC` | `fig_src` | 図表のソースファイルまたはディレクトリ。1 回のみ      |
 | `--dst DIR` | `fig_gen` | 図表の出力ディレクトリ (存在しなければ作成)。1 回のみ |
-| `--ext FMT` | `pdf`     | 出力形式: eps, pdf, png, jpg, jpeg, gif, bmp, tiff    |
+| `--ext FMT` | `pdf`     | 出力形式: eps, pdf, png, jpg, jpeg, gif, bmp, tiff。繰り返し指定可 |
 | `--gray`    | オフ      | グレースケールに変換                                  |
 | `--no-crop` | オフ      | 切り抜き (トリミング) を無効にする                    |
 
 ファイルを指定すると、そのファイルだけを変換・監視し、出力は `--dst` の直下に配置します。
+`--ext .png --ext .eps` のように繰り返し指定すると、複数の形式で出力します。
 
 ##### モード: copy
 

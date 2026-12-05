@@ -1076,7 +1076,7 @@ def _add_watch_args(parser: argparse.ArgumentParser) -> None:
 
     task = parser.add_argument_group(
         "--mode parameters",
-        "img_conv: --src/--dst/--ext once each, --gray, --no-crop. "
+        "img_conv: --src/--dst once each, --ext repeatable, --gray, --no-crop. "
         "copy: --src/--dst/--ext repeatable (--src and --dst required), --sync-dst, --check-link. "
         "doc_conv: --src/--dst once each, --ext/--pattern/--header repeatable, --engine, --sync-dst, --check-link. "
         "scorm: --src (Markdown quiz file or dir)/--dst once each, --pattern repeatable",
@@ -1095,7 +1095,7 @@ def _add_watch_args(parser: argparse.ArgumentParser) -> None:
     )
     _ = task.add_argument(
         "--ext", action="append", type=strip_dot, metavar="EXT",
-        help=f"img_conv: output format {'/'.join(OUTPUT_FORMATS)} (default: pdf). "
+        help=f"img_conv: output format {'/'.join(OUTPUT_FORMATS)}, repeatable (default: pdf). "
              "copy: extension to copy (default: bib). "
              f"doc_conv: output format {'/'.join(DOC_OUTPUT_FORMATS)}, repeatable (default: pdf)",
     )
@@ -1278,19 +1278,20 @@ def _watch_config_from_cli(args: argparse.Namespace) -> WatchConfig:
     elif args.mode == "scorm":
         tasks.append(_scorm_config_from_cli(args, root, srcs, dsts, exts, errors))
     elif args.mode == "img_conv":
-        for name, values in (("--src", srcs), ("--dst", dsts), ("--ext", exts)):
+        for name, values in (("--src", srcs), ("--dst", dsts)):
             if len(values) > 1:
                 errors.append(f"--mode img_conv では {name} は1つだけ指定できます（{len(values)}個指定されています）")
-        ext = exts[0] if exts else "pdf"
-        if ext not in OUTPUT_FORMATS:
-            errors.append(f"--ext には {', '.join(OUTPUT_FORMATS)} のどれかを指定してください（指定値: \"{ext}\"）")
+        formats = tuple(dict.fromkeys(exts or ["pdf"]))
+        for ext in formats:
+            if ext not in OUTPUT_FORMATS:
+                errors.append(f"--ext には {', '.join(OUTPUT_FORMATS)} のどれかを指定してください（指定値: \"{ext}\"）")
         src_raw = srcs[0] if srcs else "fig_src"
         src = resolve_path(src_raw, root)
         if not (src.is_dir() or src.is_file()):
             errors.append(f"--src のファイルかフォルダが見つかりません\n指定値: \"{src_raw}\"\n探した場所: {src}")
         if errors:
             raise ConfigError(errors, title=_PARAM_ERROR, hint=f"相対パスは --root（{root}）を基準に探します")
-        tasks.append(
+        tasks.extend(
             ImgConvTaskConfig(
                 src=src,
                 dst=resolve_path(dsts[0] if dsts else "fig_gen", root),
@@ -1298,6 +1299,7 @@ def _watch_config_from_cli(args: argparse.Namespace) -> WatchConfig:
                 gray=args.gray,
                 crop=not args.no_crop,
             )
+            for ext in formats
         )
     else:
         if not srcs or not dsts:

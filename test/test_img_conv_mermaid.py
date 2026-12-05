@@ -1,14 +1,16 @@
 """Mermaid image conversion and source discovery."""
+import time
 from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
 from PIL import Image, ImageDraw
 from watchdog.events import FileCreatedEvent, FileMovedEvent
+from watchdog.observers.polling import PollingObserver
 
-from ml_writing_helper.config import ConfigError, parse_config
+from ml_writing_helper.config import ConfigError, ImgConvTaskConfig, parse_config
 from ml_writing_helper.converter.slide_img_converter import SlideAndImgConverter
-from ml_writing_helper.main import main
+from ml_writing_helper.main import _parse_cli_args, _watch_config_from_cli, main
 from ml_writing_helper.task_runner.img_conv_runner import ImgConvTaskStruct
 
 
@@ -71,6 +73,61 @@ def test_cli_single_file_conversion(tmp_path: Path, fake_tools) -> None:
     assert (dst / "target.png").is_file()
     assert not (dst / "other.png").exists()
     assert len(fake_tools) == 1
+
+
+@pytest.mark.parametrize("source_is_file", [True, False])
+def test_cli_multiple_formats(tmp_path: Path, fake_tools, source_is_file: bool) -> None:
+    src = tmp_path / "source"
+    (src / "nested").mkdir(parents=True)
+    target = src / "nested" / "diagram.mmd"
+    target.write_text("graph TD\n A-->B", encoding="utf-8")
+    dst = tmp_path / "out"
+    source_arg = target if source_is_file else src
+
+    assert main(["--mode", "img_conv", "--src", str(source_arg), "--dst", str(dst),
+                 "--ext", ".png", "--ext", ".eps", "--ext", "png"]) == 0
+    result_dir = dst if source_is_file else dst / "nested"
+    with Image.open(result_dir / "diagram.png") as image:
+        image.verify()
+    assert (result_dir / "diagram.eps").read_bytes().startswith(b"%!PS-Adobe")
+    assert len(fake_tools) == 3
+
+
+def test_cli_multiple_formats_rejects_invalid_format(tmp_path: Path, fake_tools, capsys) -> None:
+    src = tmp_path / "diagram.mmd"
+    src.write_text("graph TD\n A-->B", encoding="utf-8")
+    dst = tmp_path / "out"
+    assert main(["--mode", "img_conv", "--src", str(src), "--dst", str(dst),
+                 "--ext", "png", "--ext", "invalid"]) == 2
+    assert "invalid" in capsys.readouterr().err
+    assert not dst.exists()
+    assert fake_tools == []
+
+
+def test_multiple_formats_watch_same_file(tmp_path: Path, fake_tools) -> None:
+    src = tmp_path / "diagram.mmd"
+    src.write_text("graph TD\n A-->B", encoding="utf-8")
+    dst = tmp_path / "out"
+    dst.mkdir()
+    args = _parse_cli_args(["--mode", "img_conv", "--src", str(src), "--dst", str(dst),
+                            "--ext", "png", "--ext", "eps", "--watch"])
+    config = _watch_config_from_cli(args)
+    observer = PollingObserver(timeout=0.05)
+    for task in config.tasks:
+        assert isinstance(task, ImgConvTaskConfig)
+        runner = ImgConvTaskStruct(task.src, task.dst, task.ext)
+        observer.schedule(runner, str(runner.src_dir_path), recursive=True)
+    observer.start()
+    try:
+        src.write_text("graph TD\n A-->C", encoding="utf-8")
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not ((dst / "diagram.png").exists() and (dst / "diagram.eps").exists()):
+            time.sleep(0.05)
+        assert (dst / "diagram.png").is_file()
+        assert (dst / "diagram.eps").is_file()
+    finally:
+        observer.stop()
+        observer.join()
 
 
 def test_single_file_json_and_watch_events(tmp_path: Path, fake_tools) -> None:
