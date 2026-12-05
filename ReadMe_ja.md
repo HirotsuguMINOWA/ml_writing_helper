@@ -212,6 +212,7 @@ ml_writing_helper --mode doc_conv --src docs --dst docs_out --dst backup/docs --
 
 このモードは、src パスの画像 (例: .pptx, .png, .puml) を、指定の形式 (例: .eps, .pdf) で dst パスへ変換します。
 
+- PDF の余白除去には pdfCropMargins を使用します。pdfCropMargins が非推奨の `fitz` インポートを変更するまで、PyMuPDF は 1.28.2 未満に制限しています。
 - PlantUML (.pu/.puml): `plantuml` コマンドが必要です。png/pdf/eps は PlantUML が直接出力し (pdf/eps はベクター形式を維持)、jpg/jpeg/gif/bmp/tiff および `--gray` 指定時は PNG を経由して変換します。切り抜きは行いません (PlantUML の出力には外側の余白がないため)。1 ファイルに複数の図がある場合は最初の図のみ出力します。
 - Mermaid (.mmd、.mermaid、または Mermaid コードブロックを1つだけ含む `*_mermaid.md`): Node.js は不要です。同梱の mermaid.js を Playwright の headless Chromium で描画します (Chromium は初回使用時に自動インストール)。`mmdc` (Mermaid CLI) が利用可能な場合は先にそれを使います。EPS は Poppler の `pdftops` があればベクター形式、無い場合は警告を出して 300 dpi のラスタ EPS にフォールバックします。PDF はベクター形式を維持し、その他の画像形式と `--gray` では PNG を経由します。`--no-crop` はラスタ画像の追加切り抜きを無効にします。PDF と EPS は Mermaid の図に合わせたページを使用します。
 

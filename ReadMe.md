@@ -214,6 +214,7 @@ Available in every mode (e.g. `ml_writing_helper --mode copy --src a --dst b --l
 
 This mode converts src path's images (e.g.: .pptx, .png, .puml) into dest path with format (e.g.: .eps, .pdf)
 
+- PDF cropping uses pdfCropMargins. PyMuPDF is restricted to versions before 1.28.2 until pdfCropMargins replaces its deprecated `fitz` import.
 - PlantUML (.pu/.puml): needs the `plantuml` command. png/pdf/eps are output directly by PlantUML (pdf/eps keep vector), while jpg/jpeg/gif/bmp/tiff and `--gray` go through a PNG rendering. Cropping is not applied (PlantUML output has no outer margin). If one file has multiple diagrams, only the first one is output.
 - Mermaid (.mmd, .mermaid, or `*_mermaid.md` containing exactly one fenced Mermaid block): no Node.js is required: the bundled mermaid.js is rendered with Playwright's headless Chromium (installed automatically on first use). If `mmdc` (Mermaid CLI) is installed and works, it is used first. EPS is vector when Poppler's `pdftops` is installed; otherwise it falls back to a 300 dpi raster EPS with a warning. PDF retains vector output; other image formats and `--gray` use a PNG intermediate. `--no-crop` disables extra trimming of raster output; PDF and EPS use Mermaid's fitted page.
 

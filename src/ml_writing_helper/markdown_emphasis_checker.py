@@ -52,11 +52,11 @@ def _html_text(path: Path) -> str:
 
 def _pdf_text(path: Path) -> str:
     try:
-        import fitz
+        import pymupdf
     except ImportError:
         logger.warning(f"[check-miss-bracket] PDF 検査には PyMuPDF が必要です: {path}")
         return ""
-    with fitz.open(path) as document:
+    with pymupdf.open(path) as document:
         return "\n".join(page.get_text() for page in document)
 
 
