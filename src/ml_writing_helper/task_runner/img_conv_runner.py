@@ -8,6 +8,7 @@ from pathlib import Path
 
 from loguru import logger
 from typed_classproperties import cached_classproperty
+from watchdog.events import DirMovedEvent, FileMovedEvent
 
 from ml_writing_helper.enum_cls import TaskType
 from ml_writing_helper.task_runner.abc_runner import ABCTaskRunner
@@ -34,8 +35,10 @@ class ImgConvTaskStruct(ABCTaskRunner):
             is_crop: bool = True,
             mk_dst_dir: bool = True
     ):
+        src_path = Path(src_dir_path)
+        self._src_file = src_path.resolve() if src_path.is_file() else None
         super().__init__(
-            src_dir_path=src_dir_path,
+            src_dir_path=self._src_file.parent if self._src_file is not None else src_path,
             dst_dir_path=dst_dir_path,
             diff_sec=diff_sec,
             dst_suffixes=tuple([dst_suffix]),
@@ -228,6 +231,11 @@ class ImgConvTaskStruct(ABCTaskRunner):
     @override
     def run_all_target_files_in_target_dir(self) -> None:
         """src_dir_path内(サブフォルダ含む)の全てのソース・ファイルに対してrunする。"""
+        if self._src_file is not None:
+            if not self._src_file.is_file():
+                raise FileNotFoundError(f"Source file does not exist: {self._src_file}")
+            self.run(self._src_file)
+            return
         dst_root = self._dest_dir_path.resolve()
         for ext in self._src_suffixes:
             for target_f_path in self.src_dir_path.rglob(f"*.{ext}"):
@@ -235,6 +243,21 @@ class ImgConvTaskStruct(ABCTaskRunner):
                 if target_f_path.resolve().is_relative_to(dst_root):
                     continue
                 self.run(update_file_path=target_f_path)
+
+    @override
+    def run(self, update_file_path: Path) -> None:
+        if self._src_file is not None and (
+            not update_file_path.is_file() or update_file_path.resolve() != self._src_file
+        ):
+            return
+        super().run(update_file_path)
+
+    @override
+    def on_moved(self, event: FileMovedEvent | DirMovedEvent) -> None:
+        if self._src_file is None:
+            super().on_moved(event)
+        elif not event.is_directory and not isinstance(event.dest_path, bytes):
+            self.run(Path(event.dest_path))
 
     @override
     def _run_internal(self, update_file_path: Path) -> None:
@@ -263,6 +286,7 @@ class ImgConvTaskStruct(ABCTaskRunner):
             return NotImplemented
         return (
                 self.task_type == other.task_type
+                and self._src_file == other._src_file
                 and self._dest_dir_path == other._dest_dir_path
                 and self._dst_suffix == other._dst_suffix
                 and self._gray == other._gray
@@ -274,6 +298,7 @@ class ImgConvTaskStruct(ABCTaskRunner):
         return hash(
             (
                 self.task_type,
+                self._src_file,
                 self._dest_dir_path,
                 self._dst_suffix,
                 self._gray,

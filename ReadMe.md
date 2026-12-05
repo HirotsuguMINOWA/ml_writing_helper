@@ -219,11 +219,13 @@ This mode converts src path's images (e.g.: .pptx, .png, .puml) into dest path w
 
 | Option      | Default   | Description                                             |
 | ----------- | --------- | ------------------------------------------------------- |
-| `--src DIR` | `fig_src` | Figure source dir. Once only                            |
+| `--src SRC` | `fig_src` | Figure source file or directory. Once only             |
 | `--dst DIR` | `fig_gen` | Figure output dir (created if missing). Once only       |
 | `--ext FMT` | `pdf`     | Output format: eps, pdf, png, jpg, jpeg, gif, bmp, tiff |
 | `--gray`    | off       | Convert to grayscale                                    |
 | `--no-crop` | off       | Disable cropping                                        |
+
+When a file is specified, only that file is converted and watched; the output is placed directly in `--dst`.
 
 ##### Mode: copy
 

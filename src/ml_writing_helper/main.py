@@ -1083,7 +1083,7 @@ def _add_watch_args(parser: argparse.ArgumentParser) -> None:
     )
     _ = task.add_argument(
         "--src", action="append", metavar="PATH",
-        help="source dir to watch (img_conv default: fig_src, doc_conv/scorm default: current dir). "
+        help="source file or dir to watch (img_conv default: fig_src, doc_conv/scorm default: current dir). "
              "copy: files or dirs, repeatable. scorm: a Markdown quiz file is also accepted",
     )
     _ = task.add_argument(
@@ -1286,8 +1286,8 @@ def _watch_config_from_cli(args: argparse.Namespace) -> WatchConfig:
             errors.append(f"--ext には {', '.join(OUTPUT_FORMATS)} のどれかを指定してください（指定値: \"{ext}\"）")
         src_raw = srcs[0] if srcs else "fig_src"
         src = resolve_path(src_raw, root)
-        if not src.is_dir():
-            errors.append(f"--src のフォルダが見つかりません\n指定値: \"{src_raw}\"\n探した場所: {src}")
+        if not (src.is_dir() or src.is_file()):
+            errors.append(f"--src のファイルかフォルダが見つかりません\n指定値: \"{src_raw}\"\n探した場所: {src}")
         if errors:
             raise ConfigError(errors, title=_PARAM_ERROR, hint=f"相対パスは --root（{root}）を基準に探します")
         tasks.append(

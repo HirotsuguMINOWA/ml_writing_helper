@@ -4,8 +4,11 @@ from subprocess import CompletedProcess
 
 import pytest
 from PIL import Image, ImageDraw
+from watchdog.events import FileCreatedEvent, FileMovedEvent
 
+from ml_writing_helper.config import ConfigError, parse_config
 from ml_writing_helper.converter.slide_img_converter import SlideAndImgConverter
+from ml_writing_helper.main import main
 from ml_writing_helper.task_runner.img_conv_runner import ImgConvTaskStruct
 
 
@@ -54,6 +57,47 @@ def test_discovery_and_vector_eps(tmp_path: Path, fake_tools) -> None:
     assert all("-eps" in call for call in fake_tools if call[0].endswith("pdftops"))
     assert all(Path(call[call.index("-o") + 1]).suffix == ".pdf"
                for call in fake_tools if call[0].endswith("mmdc"))
+
+
+def test_cli_single_file_conversion(tmp_path: Path, fake_tools) -> None:
+    src = tmp_path / "source folder"
+    src.mkdir()
+    (src / "target.mermaid").write_text("graph TD\n A-->B", encoding="utf-8")
+    (src / "other.mermaid").write_text("graph TD\n C-->D", encoding="utf-8")
+    dst = tmp_path / "output folder"
+
+    assert main(["--mode", "img_conv", "--root", str(tmp_path), "--src", "source folder/target.mermaid",
+                 "--dst", "output folder", "--ext", ".png"]) == 0
+    assert (dst / "target.png").is_file()
+    assert not (dst / "other.png").exists()
+    assert len(fake_tools) == 1
+
+
+def test_single_file_json_and_watch_events(tmp_path: Path, fake_tools) -> None:
+    src = tmp_path / "target.mermaid"
+    other = tmp_path / "other.mermaid"
+    src.write_text("graph TD\n A-->B", encoding="utf-8")
+    other.write_text("graph TD\n C-->D", encoding="utf-8")
+    dst = tmp_path / "out"
+    dst.mkdir()
+    config = parse_config({"mode": "img_conv", "src": src.name, "dst": dst.name, "ext": "png"}, base_dir=tmp_path)
+    runner = ImgConvTaskStruct(config.tasks[0].src, config.tasks[0].dst, "png")
+    assert runner.src_dir_path == tmp_path.resolve()
+
+    runner.on_created(FileCreatedEvent(str(other)))
+    runner.on_moved(FileMovedEvent(str(other), str(src)))
+    assert (dst / "target.png").is_file()
+    assert not (dst / "other.png").exists()
+    assert len(fake_tools) == 1
+    src.unlink()
+    with pytest.raises(FileNotFoundError):
+        runner.run_all_target_files_in_target_dir()
+
+
+def test_single_file_missing_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError):
+        parse_config({"mode": "img_conv", "src": "missing.mermaid", "dst": "out"}, base_dir=tmp_path)
+    assert main(["--mode", "img_conv", "--root", str(tmp_path), "--src", "missing.mermaid"]) == 2
 
 
 @pytest.mark.parametrize(("crop", "size"), [(True, (10, 10)), (False, (20, 20))])

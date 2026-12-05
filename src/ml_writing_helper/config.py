@@ -314,7 +314,7 @@ def _parse_task(
         return _parse_scorm_task(t, where, check_paths, errors, n_errors, paths)
 
     if "src" in paths and check_paths:
-        if task_type == "copy" and paths["src"].is_file():
+        if task_type in ("copy", "img_conv") and paths["src"].is_file():
             problem = None
         else:
             problem = _dir_problem(f"{where}: 「src」の", t["src"], paths["src"])
