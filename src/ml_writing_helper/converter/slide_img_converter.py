@@ -253,10 +253,20 @@ class SlideAndImgConverter:
                 result = None
                 logger.warning(f"mmdc failed to start ({e}). Falling back to bundled mermaid.js")
             if result is not None and result.returncode != 0:
-                logger.warning(
-                    f"mmdc failed ({(result.stderr or result.stdout).strip()[:200]}). "
-                    "Falling back to bundled mermaid.js"
-                )
+                output = result.stderr or result.stdout
+                if re.search(r"Cannot find module ['\"]puppeteer['\"]", result.stderr + "\n" + result.stdout):
+                    logger.warning(
+                        "mmdc could not find Puppeteer; falling back to bundled mermaid.js. "
+                        "No action is needed if the fallback works. To use mmdc, install Puppeteer "
+                        "in the same npm environment (for a global installation with the same npm prefix: "
+                        "`npm install -g puppeteer`; for a local installation: run `npm install puppeteer` "
+                        "in the mmdc package directory)."
+                    )
+                else:
+                    logger.warning(
+                        f"mmdc failed ({output.strip()[:200]}). "
+                        "Falling back to bundled mermaid.js"
+                    )
                 dst_pl.unlink(missing_ok=True)
         if cmd_name_mermaid is None or not dst_pl.is_file() or dst_pl.stat().st_size == 0:
             if not cls._conv_mermaid_playwright(src_pl, dst_pl):

@@ -182,6 +182,60 @@ def test_missing_cli_and_failed_process_preserve_output(tmp_path: Path, monkeypa
     assert dst.read_bytes() == b"previous"
 
 
+@pytest.mark.parametrize("stream", ["stderr", "stdout"])
+@pytest.mark.parametrize("fallback_succeeds", [True, False])
+def test_missing_puppeteer_warning_and_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stream: str, fallback_succeeds: bool
+) -> None:
+    src = tmp_path / "source.mmd"
+    src.write_text("graph TD\n A-->B", encoding="utf-8")
+    dst = tmp_path / "out.svg"
+    warnings = []
+    error = "node stack trace\n" + "x" * 250 + "\nError: Cannot find module 'puppeteer'\nRequire stack:"
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.shutil.which", lambda name: "/tools/mmdc")
+    monkeypatch.setattr(
+        "ml_writing_helper.converter.slide_img_converter.subprocess.run",
+        lambda cmd, **kwargs: CompletedProcess(
+            cmd, 1, stdout=error if stream == "stdout" else "", stderr=error if stream == "stderr" else ""
+        ),
+    )
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.logger.warning", warnings.append)
+
+    def fallback(src_pl: Path, dst_pl: Path) -> bool:
+        if fallback_succeeds:
+            dst_pl.write_text("<svg/>", encoding="utf-8")
+        return fallback_succeeds
+
+    monkeypatch.setattr(SlideAndImgConverter, "_conv_mermaid_playwright", fallback)
+    expected = (True, dst) if fallback_succeeds else (False, None)
+    assert SlideAndImgConverter.conv_mermaid(src, dst) == expected
+    if fallback_succeeds:
+        assert dst.read_text(encoding="utf-8") == "<svg/>"
+    assert len(warnings) == 1
+    assert "No action is needed if the fallback works" in warnings[0]
+    assert "npm install -g puppeteer" in warnings[0]
+    assert "npm install puppeteer" in warnings[0]
+    assert "stack" not in warnings[0]
+
+
+def test_other_mmdc_failure_keeps_diagnostic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    src = tmp_path / "source.mmd"
+    src.write_text("invalid", encoding="utf-8")
+    dst = tmp_path / "out.svg"
+    warnings = []
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.shutil.which", lambda name: "/tools/mmdc")
+    monkeypatch.setattr(
+        "ml_writing_helper.converter.slide_img_converter.subprocess.run",
+        lambda cmd, **kwargs: CompletedProcess(cmd, 1, stdout="", stderr="syntax error"),
+    )
+    monkeypatch.setattr("ml_writing_helper.converter.slide_img_converter.logger.warning", warnings.append)
+    monkeypatch.setattr(SlideAndImgConverter, "_conv_mermaid_playwright", lambda src_pl, dst_pl: False)
+    assert SlideAndImgConverter.conv_mermaid(src, dst) == (False, None)
+    assert len(warnings) == 1
+    assert "syntax error" in warnings[0]
+    assert "npm install" not in warnings[0]
+
+
 def test_markdown_rejects_multiple_diagrams(tmp_path: Path, fake_tools) -> None:
     src = tmp_path / "example_mermaid.md"
     src.write_text("```mermaid\ngraph TD\n```\n```mermaid\ngraph LR\n```", encoding="utf-8")
