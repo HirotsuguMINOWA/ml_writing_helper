@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import base64
 import os
+import re
 import shutil
 import zipfile
 import xml.etree.ElementTree as ET
@@ -9,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from ml_writing_helper.config import ConfigError, DocConvTaskConfig, ScormTaskConfig, parse_config
-from ml_writing_helper.converter.doc_converter import DocConverter, normalize_input_patterns
+from ml_writing_helper.converter.doc_converter import DocConverter, normalize_input_patterns, rewrite_local_image_refs
 from ml_writing_helper.converter.scorm12 import Scorm12Error, build_scorm12_package, parse_quiz
 from ml_writing_helper.main import _parse_cli_args, _watch_config_from_cli
 from ml_writing_helper.markdown_emphasis_checker import find_unclosed_markdown_emphasis
@@ -157,6 +159,71 @@ def test_browser_html_keeps_mermaid_block(tmp_path: Path) -> None:
     assert "graph TD; A-->B" in html
     assert "<\\/script>" in html  # md 中の </script> で script タグが閉じないこと
     assert "escapeHtml(text)" in html
+
+
+@pytest.mark.parametrize("engine", [
+    "playwright",
+    pytest.param("pandoc", marks=needs_pandoc),
+    pytest.param("marp", marks=pytest.mark.skipif(shutil.which("marp") is None, reason="marp is not installed")),
+])
+def test_html_embeds_local_markdown_images(tmp_path: Path, engine: str) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    image = src / "image space.png"
+    image_bytes = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a2QAAAAASUVORK5CYII="
+    )
+    image.write_bytes(image_bytes)
+    md = src / "document.md"
+    md.write_text(
+        '![alt](<image space.png> "title")\n\n![reference][Picture]\n\n'
+        '[picture]: <image space.png> "reference title"\n',
+        encoding="utf-8",
+    )
+    output = tmp_path / "out" / "document.html"
+    conv = DocConverter(src, output.parent, output_formats=["html"], engine=engine)
+    assert conv.convert(md)
+    image.unlink()
+    html = output.read_text(encoding="utf-8")
+    embedded = re.findall(r"data:image/png;base64,([A-Za-z0-9+/=]+)", html)
+    assert len(embedded) >= 2
+    assert all(base64.b64decode(data) == image_bytes for data in embedded)
+
+
+def test_html_embeds_raw_html_image_and_preserves_nonlocal_and_code(tmp_path: Path) -> None:
+    image = tmp_path / "a&b.png"
+    image.write_bytes(b"image bytes")
+    md = tmp_path / "document.md"
+    md.write_text(
+        '<img src="a&amp;b.png">\n\n![remote](https://example.com/a.png)\n'
+        '![missing](missing.png)\n`![code](a%26b.png)`\n',
+        encoding="utf-8",
+    )
+    conv = DocConverter(tmp_path, tmp_path / "out", output_formats=["html"])
+    assert conv.convert(md)
+    html = (tmp_path / "out" / "document.html").read_text(encoding="utf-8")
+    assert "data:image/png;base64,aW1hZ2UgYnl0ZXM=" in html
+    assert "https://example.com/a.png" in html
+    assert "missing.png" in html
+    assert "![code](a%26b.png)" in html
+    rewritten = rewrite_local_image_refs(md.read_text(encoding="utf-8"), tmp_path)
+    assert "`![code](a%26b.png)`" in rewritten
+
+
+def test_reference_images_keep_shared_links_and_code_unchanged(tmp_path: Path) -> None:
+    (tmp_path / "image.png").write_bytes(b"image")
+    source = (
+        "![Full][pic] ![Pic][] ![pic] [link][pic]\n\n"
+        "[pic]: image.png 'title'\n\n"
+        "```\n![pic]\n[other]: image.png\n```\n"
+        "![other]\n"
+    )
+    converted = rewrite_local_image_refs(source, tmp_path)
+    assert converted.count("data:image/png;base64,aW1hZ2U=") == 3
+    assert "[link][pic]" in converted
+    assert "[pic]: image.png 'title'" in converted
+    assert "```\n![pic]\n[other]: image.png\n```" in converted
+    assert converted.endswith("![other]\n")
 
 
 def test_plantuml_named_diagram_uses_pipe_svg(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -400,7 +400,7 @@ wheels = [
 ]
 
 [[package]]
-name = "ml-writing-helper"
+name = "ml_writing_helper"
 source = { editable = "." }
 dependencies = [
     { name = "debtcollector" },

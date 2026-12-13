@@ -72,6 +72,11 @@ DEFAULT_CHROME_CANDIDATES: Final[tuple[Path, ...]] = (
 
 # Markdown 画像 ![alt](path "title") と HTML の <img src="path">
 MD_IMAGE_RE: Final[re.Pattern[str]] = re.compile(r'(!\[[^\]]*\]\(\s*)(<[^>\n]+>|[^)\s]+)')
+MD_IMAGE_REF_RE: Final[re.Pattern[str]] = re.compile(r'!\[([^\]\n]*)\](?:\[([^\]\n]*)\]|(?![\[(]))')
+MD_REF_DEF_RE: Final[re.Pattern[str]] = re.compile(
+    r'''^ {0,3}\[([^\]\n]+)\]:[ \t]*(<[^>\n]+>|[^\s]+)(?:[ \t]+("[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$''',
+    re.MULTILINE,
+)
 HTML_IMG_SRC_RE: Final[re.Pattern[str]] = re.compile(r'(<img\b[^>]*?\bsrc\s*=\s*)(["\'])(.*?)\2', re.IGNORECASE)
 # 画像パス書き換えの対象外にするコード部分（フェンスコードブロック・インラインコード）
 CODE_SPAN_RE: Final[re.Pattern[str]] = re.compile(r"(^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\2[ \t]*$|`[^`\n]+`)", re.DOTALL | re.MULTILINE)
@@ -92,14 +97,16 @@ def _local_image_file(ref: str, src_dir: Path) -> Path | None:
 def rewrite_local_image_refs(md_text: str, src_dir: Path, output_dir: Path | None = None) -> str:
     """Markdown 中のローカル画像参照を、出力先から辿れる形に書き換える。
 
-    - output_dir を与えた場合: output_dir からの相対パス（URL エンコード済み）にする（HTML 出力用）
-    - output_dir が None の場合: data URI として埋め込む（base URL を持たないブラウザ描画 → PDF 用）
+    - output_dir を与えた場合: output_dir からの相対パス（URL エンコード済み）にする
+    - output_dir が None の場合: data URI として埋め込む
     コードブロック・インラインコード内、および URL / 存在しないファイルは書き換えない。
     """
 
     def new_ref(ref: str) -> str | None:
         image = _local_image_file(ref, src_dir)
         if image is None:
+            if ref and not URL_SCHEME_RE.match(ref):
+                logger.warning(f"Local image not found: {ref} (relative to {src_dir})")
             return None
         if output_dir is None:
             mime = mimetypes.guess_type(image.name)[0] or "application/octet-stream"
@@ -118,10 +125,29 @@ def rewrite_local_image_refs(md_text: str, src_dir: Path, output_dir: Path | Non
         return m.group(0) if replaced is None else f"{m.group(1)}{m.group(2)}{replaced}{m.group(2)}"
 
     parts = CODE_SPAN_RE.split(md_text)
+    definitions: dict[str, tuple[str, str | None]] = {}
+    for text in parts[::3]:
+        for match in MD_REF_DEF_RE.finditer(text):
+            label = " ".join(match.group(1).split()).casefold()
+            ref = match.group(2)
+            definitions.setdefault(label, (ref[1:-1] if ref.startswith("<") else ref, match.group(3)))
+
+    def replace_reference(m: re.Match[str]) -> str:
+        label = " ".join((m.group(2) or m.group(1)).split()).casefold()
+        definition = definitions.get(label)
+        if definition is None:
+            return m.group(0)
+        ref, title = definition
+        replaced = new_ref(ref)
+        if replaced is None:
+            return m.group(0)
+        return f'![{m.group(1)}]({replaced}{f" {title}" if title else ""})'
+
     # split はキャプチャグループも返すので、(本文, コード全体, フェンス記号) の3つ組で並ぶ
     out: list[str] = []
     for idx in range(0, len(parts), 3):
-        out.append(HTML_IMG_SRC_RE.sub(replace_html, MD_IMAGE_RE.sub(replace_md, parts[idx])))
+        text = MD_IMAGE_REF_RE.sub(replace_reference, parts[idx])
+        out.append(HTML_IMG_SRC_RE.sub(replace_html, MD_IMAGE_RE.sub(replace_md, text)))
         if idx + 1 < len(parts):
             out.append(parts[idx + 1])
     return "".join(out)
@@ -488,7 +514,7 @@ class DocConverter:
         elif fmt == "html":
             if _plantuml_available():
                 markdown_text = self._replace_plantuml_with_svg(markdown_text)
-            markdown_text = rewrite_local_image_refs(markdown_text, md_file.parent, output_file.parent)
+            markdown_text = rewrite_local_image_refs(markdown_text, md_file.parent)
             cmd.extend(["-t", "html5", "--standalone", "--mathjax", "--metadata", f"pagetitle={md_file.stem}"])
         elif fmt == "epub":
             # \(...\) と \[...\] を数式として読ませる（既定の markdown では数式にならず、そのまま残る）
@@ -543,7 +569,7 @@ class DocConverter:
 
     def convert_to_html(self, md_file: Path, output_file: Path) -> bool:
         """MD → ブラウザ向け HTML（mermaid.js 等は CDN から読み込む）"""
-        md_text = rewrite_local_image_refs(md_file.read_text(encoding="utf-8"), md_file.parent, output_file.parent)
+        md_text = rewrite_local_image_refs(md_file.read_text(encoding="utf-8"), md_file.parent)
         html = self.build_browser_html(md_text)
         output_file.write_text(html, encoding="utf-8")
         logger.info(f"[html-template] {md_file} -> {output_file}")
@@ -632,8 +658,7 @@ class DocConverter:
         original_text = md_file.read_text(encoding="utf-8")
         marp_text = self._inject_marp_header(original_text, header_text) if header_text else original_text
         if fmt == "html":
-            # HTML は出力先フォルダに置かれるため、画像パスを出力先からの相対パスに直す
-            marp_text = rewrite_local_image_refs(marp_text, md_file.parent, output_file.parent)
+            marp_text = rewrite_local_image_refs(marp_text, md_file.parent)
         temp_md: Path | None = None
         marp_input = md_file
         try:

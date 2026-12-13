@@ -35,8 +35,6 @@ dev = [
     "pip-tools",
     "pytest >=5.2",
     "pip-versions  >=0.1.0",
-    "mypy >=0.960",
-
 ]
 
 [project.scripts]
