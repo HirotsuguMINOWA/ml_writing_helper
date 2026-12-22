@@ -266,6 +266,7 @@ src 配下のフォルダ構造は dst にも再現されます。
 | `--sync-dst`   | オフ           | DST を SRC のフォルダー構成と一致させ、SRC に対応するファイルがない DST のファイルを削除 (下記参照) |
 | `--check-link` | オフ           | SRC 配下の `.md` / `.html` 内の http(s) リンクを確認し、ステータス 200 以外を警告 (下記参照)       |
 | `--check-miss-bracket` | オフ | 生成した PDF / HTML / DOCX / EPUB に、Markdown の `**` または `__` 強調表記の閉じ忘れが残っていないか警告 |
+| `--no-autol-fix-decoration` | オフ（修正は有効） | 装飾の自動修正を無効化。既定では、生成した PDF / HTML / DOCX / EPUB に `**〜**` / `__〜__` が文字のまま残った場合（例: `**「強調」**です`、`これは__強調__です`）、Markdown の一時コピーでその両側に半角スペースを挿入し（` **〜** `）、変換し直す。元の `.md` は変更しない。ブラウザで描画する HTML（playwright エンジン）では、CommonMark で強調にならない箇所を修正する。`--no-auto-fix-decoration` も使用可 |
 
 json タスクのキー (`"type": "doc_conv"`):
 
@@ -283,6 +284,7 @@ json タスクのキー (`"type": "doc_conv"`):
 | `sync_dst`    | 真偽値          | `false`        | `--sync-dst` と同じ (「[同期とリンクチェック](#同期とリンクチェック-copy--doc_conv)」参照)     |
 | `check_link`  | 真偽値          | `false`        | `--check-link` と同じ (「[同期とリンクチェック](#同期とリンクチェック-copy--doc_conv)」参照)   |
 | `check_miss_bracket` | 真偽値 | `false` | `--check-miss-bracket` と同じ。誤記の JSON キー `check_miss_brancket` も使用可 |
+| `auto_fix_decoration` | 真偽値 | `true` | `false` で `--no-autol-fix-decoration` と同じ |
 
 `engine: auto` は、ファイルごとにコンバーターを選択します:
 

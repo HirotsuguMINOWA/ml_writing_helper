@@ -116,6 +116,7 @@ class DocConvTaskConfig:
     sync_dst: bool = False  # 起動時に dst から src に対応しないファイルを削除する（確認あり）
     check_link: bool = False  # .md / .html のリンク先を確認する
     check_miss_bracket: bool = False  # 出力に Markdown の ** / __ 強調表記の閉じ忘れがないか確認する
+    auto_fix_decoration: bool = True  # 出力に ** / __ が残ったら、前後に半角空白を入れて変換し直す
     dsts: tuple[Path, ...] = ()
 
     def destination_dirs(self) -> tuple[Path, ...]:
@@ -186,8 +187,8 @@ def _is_number(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _bool_option(t: dict[str, Any], key: str, where: str, errors: list[str]) -> bool:
-    v = t.get(key, False)
+def _bool_option(t: dict[str, Any], key: str, where: str, errors: list[str], default: bool = False) -> bool:
+    v = t.get(key, default)
     if not isinstance(v, bool):
         errors.append(f"{where}: 「{key}」には true か false を指定してください（指定値: {_show(v)}）")
         return False
@@ -208,7 +209,8 @@ _TASK_KEYS: Final[dict[str, tuple[str, ...]]] = {
     "img_conv": ("type", "mode", "src", "dst", "ext", "gray", "crop"),
     "copy": ("type", "mode", "src", "dst", "exts", "ext", "diff_sec", "sync_dst", "check_link"),
     "doc_conv": ("type", "mode", "src", "dst", "ext", "engine", "pattern", "header", "marp_header", "copy_exts",
-                 "diff_sec", "sync_dst", "check_link", "check_miss_bracket", "check_miss_brancket"),
+                 "diff_sec", "sync_dst", "check_link", "check_miss_bracket", "check_miss_brancket",
+                 "auto_fix_decoration"),
     "scorm": ("type", "mode", "src", "dst", "pattern", "diff_sec"),
 }
 _TASK_KEYS_ANY: Final[tuple[str, ...]] = tuple(dict.fromkeys(k for keys in _TASK_KEYS.values() for k in keys))
@@ -427,6 +429,7 @@ def _parse_doc_conv_task(
         t = dict(t)
         t["check_miss_bracket"] = t["check_miss_brancket"]
     check_miss_bracket = _bool_option(t, "check_miss_bracket", where, errors)
+    auto_fix_decoration = _bool_option(t, "auto_fix_decoration", where, errors, default=True)
     if len(errors) > n_errors:
         return None
     destinations_value = paths.get("dsts")
@@ -449,6 +452,7 @@ def _parse_doc_conv_task(
         sync_dst=sync_dst,
         check_link=check_link,
         check_miss_bracket=check_miss_bracket,
+        auto_fix_decoration=auto_fix_decoration,
     )
 
 

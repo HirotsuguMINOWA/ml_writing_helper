@@ -798,6 +798,7 @@ class Monitor(FileSystemEventHandler):
             sync_dst: bool = False,
             check_link: bool = False,
             check_miss_bracket: bool = False,
+            auto_fix_decoration: bool = True,
     ) -> None:
         """Markdown/HTML を PDF/HTML/DOCX へ変換するタスク。dst_dir 省略時は src_dir へ出力する。"""
         src_pl = self._get_internal_deal_path(path=src_dir)
@@ -825,6 +826,7 @@ class Monitor(FileSystemEventHandler):
                     sync_dst=sync_dst,
                     check_link=check_link,
                     check_miss_bracket=check_miss_bracket,
+                    auto_fix_decoration=auto_fix_decoration,
                 )
             )
 
@@ -983,7 +985,7 @@ DEFAULT_MONITOR_HINT: Final[str] = "without --watch, all tasks run once and the 
 # options usable only with --mode (dest names)
 WATCH_MODE_OPTIONS: Final[tuple[str, ...]] = (
     "src", "dst", "ext", "gray", "no_crop", "engine", "pattern", "header",
-    "sync_dst", "check_link",
+    "sync_dst", "check_link", "no_auto_fix_decoration",
     "root", "observer", "sleep_sec", "diff_sec", "log_level",
 )
 WATCH_EPILOG: Final[str] = f"""examples:
@@ -1113,6 +1115,11 @@ def _add_watch_args(parser: argparse.ArgumentParser) -> None:
     _ = task.add_argument(
         "--check-miss-bracket", "--check-miss-bracket", dest="check_miss_bracket", action="store_true",
         help="doc_conv: warn when an output still contains unclosed Markdown ** or __ emphasis markers",
+    )
+    _ = task.add_argument(
+        "--no-autol-fix-decoration", "--no-auto-fix-decoration", dest="no_auto_fix_decoration", action="store_true",
+        help="doc_conv: disable the automatic fix that, when ** or __ remain as text in an output, "
+             "inserts half-width spaces around them (\" **text** \") in the Markdown and converts again",
     )
     _ = task.add_argument(
         "--engine", choices=DOC_ENGINES,
@@ -1260,7 +1267,7 @@ def _watch_config_from_cli(args: argparse.Namespace) -> WatchConfig:
     errors: list[str] = []
     tasks: list[TaskConfig] = []
 
-    doc_only = ("engine", "header", "check_miss_bracket")
+    doc_only = ("engine", "header", "check_miss_bracket", "no_auto_fix_decoration")
     if args.mode != "doc_conv":
         errors.extend(f"{_opt(flag)} は --mode doc_conv でだけ使えます" for flag in doc_only if getattr(args, flag))
     if args.mode not in ("doc_conv", "scorm") and args.pattern:
@@ -1383,6 +1390,7 @@ def _doc_conv_config_from_cli(
         sync_dst=args.sync_dst,
         check_link=args.check_link,
         check_miss_bracket=args.check_miss_bracket,
+        auto_fix_decoration=not args.no_auto_fix_decoration,
     )
 
 
@@ -1533,6 +1541,7 @@ def _run_watch_config(config: WatchConfig, monitor: bool = False) -> int:
                 sync_dst=task.sync_dst,
                 check_link=task.check_link,
                 check_miss_bracket=task.check_miss_bracket,
+                auto_fix_decoration=task.auto_fix_decoration,
             )
         elif isinstance(task, ScormTaskConfig):
             logger.info(f"SCORM 1.2: {task.src} -> {task.dst} ({', '.join(task.patterns)})")

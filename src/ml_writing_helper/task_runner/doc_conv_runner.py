@@ -50,6 +50,7 @@ class DocConvTask(ABCTaskRunner):
             sync_dst: bool = False,
             check_link: bool = False,
             check_miss_bracket: bool = False,
+            auto_fix_decoration: bool = True,
     ):
         super().__init__(
             src_dir_path=src_dir_path,
@@ -67,6 +68,7 @@ class DocConvTask(ABCTaskRunner):
             input_patterns=input_patterns,
             header_files=header_files,
             marp_header_files=marp_header_files,
+            auto_fix_decoration=auto_fix_decoration,
         )
         self._copy_exts: Final[tuple[str, ...]] = tuple(e.lower().lstrip(".") for e in copy_exts)
         self._sync_dst: Final[bool] = sync_dst
@@ -207,5 +209,6 @@ class DocConvTask(ABCTaskRunner):
                 self._sync_dst,
                 self._check_link,
                 self._check_miss_bracket,
+                c.auto_fix_decoration,
             )
         )

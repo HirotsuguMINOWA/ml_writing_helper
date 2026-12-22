@@ -30,6 +30,9 @@ from typing import Final
 
 from loguru import logger
 
+from ml_writing_helper.markdown_decoration_fixer import find_leftover_emphasis, pad_markdown_emphasis
+from ml_writing_helper.markdown_emphasis_checker import extract_output_text
+
 DOC_OUTPUT_FORMATS: Final[tuple[str, ...]] = ("pdf", "html", "docx", "epub")
 DOC_ENGINES: Final[tuple[str, ...]] = ("auto", "pandoc", "playwright", "marp", "slidev")
 DEFAULT_DOC_OUTPUT_FORMATS: Final[tuple[str, ...]] = ("pdf",)
@@ -347,6 +350,14 @@ def _run(
     return True
 
 
+def _is_browser_html(path: Path) -> bool:
+    """_BROWSER_HTML_TEMPLATE（Markdown をブラウザで描画する HTML）から作った出力か"""
+    try:
+        return "setAttribute('data-ready'" in path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 class DocConverter:
     """Markdown/HTML ファイルを指定形式（複数可）へ変換する。"""
 
@@ -359,6 +370,7 @@ class DocConverter:
             input_patterns: Sequence[str | re.Pattern[str]] | None = None,
             header_files: Sequence[str | Path] = (),
             marp_header_files: Sequence[str | Path] = (),
+            auto_fix_decoration: bool = True,
     ) -> None:
         self.src_root: Final[Path] = Path(src_root)
         self.dst_root: Final[Path] = Path(dst_root)
@@ -372,6 +384,13 @@ class DocConverter:
         self.input_patterns: Final[list[re.Pattern[str]]] = normalize_input_patterns(input_patterns)
         self.header_files: Final[tuple[str, ...]] = tuple(str(h) for h in header_files)
         self.marp_header_files: Final[tuple[Path, ...]] = tuple(Path(h) for h in marp_header_files)
+        self.auto_fix_decoration: Final[bool] = auto_fix_decoration
+        # 変換中だけ、元の .md の代わりに読む本文（装飾記号の前後に空白を入れたもの）
+        self._md_text_override: dict[Path, str] = {}
+
+    def _read_md(self, md_file: Path) -> str:
+        override = self._md_text_override.get(md_file.resolve())
+        return override if override is not None else md_file.read_text(encoding="utf-8")
 
     # -------------------------------------------------------
     # 対象判定・出力パス
@@ -431,11 +450,39 @@ class DocConverter:
             output_file.parent.mkdir(parents=True, exist_ok=True)
             try:
                 ok = self._convert_one(src_file, output_file, fmt)
+                if ok and self.auto_fix_decoration and src_file.suffix.lower() == ".md":
+                    ok = self._fix_decoration(src_file, output_file, fmt)
             except Exception as e:
                 _log_error(f"Conversion failed: {src_file} -> {output_file}", e)
                 ok = False
             all_ok = all_ok and ok
         return all_ok
+
+    def _fix_decoration(self, src_file: Path, output_file: Path, fmt: str) -> bool:
+        """出力に ** / __ が文字のまま残っていれば、その前後に半角空白を入れた本文で変換し直す。"""
+        if not output_file.is_file():
+            return True
+        if fmt == "html" and _is_browser_html(output_file):
+            # ブラウザで Markdown を描画する HTML は、ファイルを見ても描画結果が分からない。
+            # marked.js（CommonMark）で強調にならない ** / __ だけを直す。
+            leftovers: set[tuple[str, str]] | None = None
+        else:
+            leftovers = find_leftover_emphasis(extract_output_text(output_file))
+            if not leftovers:
+                return True
+        original = src_file.read_text(encoding="utf-8")
+        fixed, count = pad_markdown_emphasis(original, leftovers)
+        if fixed == original:
+            if leftovers:
+                logger.debug(f"[auto-fix-decoration] no fixable ** / __ in source: {src_file}")
+            return True
+        logger.info(f"[auto-fix-decoration] {count} ** / __ span(s) padded with spaces; reconverting: {output_file}")
+        key = src_file.resolve()
+        self._md_text_override[key] = fixed
+        try:
+            return self._convert_one(src_file, output_file, fmt)
+        finally:
+            _ = self._md_text_override.pop(key, None)
 
     def _convert_one(self, src_file: Path, output_file: Path, fmt: str) -> bool:
         suffix = src_file.suffix.lower()
@@ -465,7 +512,7 @@ class DocConverter:
             return self.convert_with_marp(src_file, output_file, fmt)
         if engine == "slidev":
             return self.convert_with_slidev(src_file, output_file)
-        if fmt in ("pdf", "html") and has_diagram_blocks(src_file.read_text(encoding="utf-8")):
+        if fmt in ("pdf", "html") and has_diagram_blocks(self._read_md(src_file)):
             if fmt == "html":
                 # Mermaid / PlantUML は pandoc のコードブロック出力ではなくブラウザで描画する。
                 return self.convert_to_html(src_file, output_file)
@@ -487,7 +534,7 @@ class DocConverter:
         if fmt == "html":
             # mermaid.js / highlight.js / KaTeX 入りのブラウザ向け HTML
             return "playwright"
-        if fmt == "pdf" and has_diagram_blocks(md_file.read_text(encoding="utf-8")) and playwright_available():
+        if fmt == "pdf" and has_diagram_blocks(self._read_md(md_file)) and playwright_available():
             return "playwright"
         return "pandoc"
 
@@ -500,7 +547,7 @@ class DocConverter:
         if pandoc is None:
             logger.error(f"pandoc is required to convert: {md_file}")
             return False
-        markdown_text = md_file.read_text(encoding="utf-8")
+        markdown_text = self._read_md(md_file)
         cmd = [pandoc, "-", "--resource-path", str(md_file.parent)]
 
         if fmt == "pdf":
@@ -569,7 +616,7 @@ class DocConverter:
 
     def convert_to_html(self, md_file: Path, output_file: Path) -> bool:
         """MD → ブラウザ向け HTML（mermaid.js 等は CDN から読み込む）"""
-        md_text = rewrite_local_image_refs(md_file.read_text(encoding="utf-8"), md_file.parent)
+        md_text = rewrite_local_image_refs(self._read_md(md_file), md_file.parent)
         html = self.build_browser_html(md_text)
         output_file.write_text(html, encoding="utf-8")
         logger.info(f"[html-template] {md_file} -> {output_file}")
@@ -583,7 +630,7 @@ class DocConverter:
         from playwright.sync_api import sync_playwright
 
         # set_content() のページには base URL が無く相対パスの画像を読めないため、data URI で埋め込む
-        md_text = rewrite_local_image_refs(md_file.read_text(encoding="utf-8"), md_file.parent)
+        md_text = rewrite_local_image_refs(self._read_md(md_file), md_file.parent)
         html = self.build_browser_html(md_text)
         with sync_playwright() as p:
             browser = p.chromium.launch()
@@ -600,7 +647,7 @@ class DocConverter:
 
     def convert_diagrams_with_chrome(self, md_file: Path, output_file: Path) -> bool:
         """Playwright が無い環境でも、ブラウザHTMLとChromeで図を含むPDFへ変換する。"""
-        md_text = rewrite_local_image_refs(md_file.read_text(encoding="utf-8"), md_file.parent)
+        md_text = rewrite_local_image_refs(self._read_md(md_file), md_file.parent)
         html = self.build_browser_html(md_text)
         temp_html: Path | None = None
         try:
@@ -656,7 +703,8 @@ class DocConverter:
             return self.convert_with_pandoc(md_file, output_file, fmt)
         header_text = self._load_marp_header_text()
         original_text = md_file.read_text(encoding="utf-8")
-        marp_text = self._inject_marp_header(original_text, header_text) if header_text else original_text
+        source_text = self._read_md(md_file)
+        marp_text = self._inject_marp_header(source_text, header_text) if header_text else source_text
         if fmt == "html":
             marp_text = rewrite_local_image_refs(marp_text, md_file.parent)
         temp_md: Path | None = None
@@ -685,9 +733,24 @@ class DocConverter:
         if slidev is None:
             logger.warning(f"slidev unavailable; falling back to pandoc: {md_file}")
             return self.convert_with_pandoc(md_file, output_file, "pdf")
-        cmd = [*slidev, "export", md_file.name, "--format", "pdf", "--output", str(output_file.resolve())]
-        if not _run(cmd, cwd=md_file.parent, label="slidev"):
-            return False
+        source_text = self._read_md(md_file)
+        temp_md: Path | None = None
+        slidev_input = md_file
+        try:
+            if source_text != md_file.read_text(encoding="utf-8"):
+                # 相対パスの画像を解決できるよう、元ファイルと同じフォルダに一時ファイルを作る
+                with tempfile.NamedTemporaryFile(
+                        mode="w", encoding="utf-8", suffix=".md", prefix=f".{md_file.stem}.slidev.",
+                        dir=str(md_file.parent), delete=False,
+                ) as f:
+                    f.write(source_text)
+                    temp_md = slidev_input = Path(f.name)
+            cmd = [*slidev, "export", slidev_input.name, "--format", "pdf", "--output", str(output_file.resolve())]
+            if not _run(cmd, cwd=md_file.parent, label="slidev"):
+                return False
+        finally:
+            if temp_md is not None:
+                temp_md.unlink(missing_ok=True)
         logger.info(f"[slidev] {md_file} -> {output_file}")
         return True
 

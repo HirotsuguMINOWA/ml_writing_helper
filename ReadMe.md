@@ -267,6 +267,7 @@ The folder structure under src is reproduced in dst.
 | `--sync-dst`   | off             | Make DST match the SRC folder layout and delete DST files that have no SRC counterpart (see below) |
 | `--check-link` | off             | Warn about http(s) links in `.md` / `.html` files under SRC that do not return status 200 (see below) |
 | `--check-miss-bracket` | off | Warn when generated PDF / HTML / DOCX / EPUB output retains an odd number of Markdown `**` or `__` emphasis markers on a line (closed-emphasis notation `**text**` / `__text__`) |
+| `--no-autol-fix-decoration` | off (fix on) | Disable the automatic decoration fix. By default, when `**text**` / `__text__` remains as literal text in a generated PDF / HTML / DOCX / EPUB (e.g. `**「強調」**です`, `これは__強調__です`), half-width spaces are inserted on both sides (` **text** `) in a temporary copy of the Markdown and the file is converted again. The source `.md` is never modified. For browser-rendered HTML (playwright engine), spans that CommonMark would not render as emphasis are fixed. `--no-auto-fix-decoration` is also accepted |
 
 json task keys (`"type": "doc_conv"`):
 
@@ -284,6 +285,7 @@ json task keys (`"type": "doc_conv"`):
 | `sync_dst`    | bool          | `false`         | Same as `--sync-dst` (see [Sync and link check](#sync-and-link-check-copy--doc_conv)) |
 | `check_link`  | bool          | `false`         | Same as `--check-link` (see [Sync and link check](#sync-and-link-check-copy--doc_conv)) |
 | `check_miss_bracket` | bool | `false` | Same as `--check-miss-bracket`; the misspelled JSON key `check_miss_brancket` is also accepted |
+| `auto_fix_decoration` | bool | `true` | `false` is the same as `--no-autol-fix-decoration` |
 
 `engine: auto` chooses the converter for each file:
 
