@@ -23,6 +23,7 @@ This package is a helper tool for writing documents and papers using Markup Lang
    1. This can convert Markdown (.md) / HTML files into PDF, HTML or DOCX when they change, rendering mermaid / PlantUML diagrams, math (KaTeX) and Marp / Slidev slides.
 1. SCORM 1.2 quiz
    1. This can convert single-choice quizzes written in Markdown into SCORM 1.2 packages (.zip) for an LMS.
+   1. Answers are graded automatically (points per question, passing score) and the score is sent to the LMS.
 
 
 ## Build package
@@ -338,7 +339,7 @@ Requirements for doc_conv (only what you use):
 ##### Mode: scorm
 
 This mode converts Markdown quizzes (single-choice questions) into SCORM 1.2 packages (`.zip`) that can be uploaded to an LMS (e.g. Moodle) as course material.
-When a learner submits the quiz, the score (`cmi.core.score.raw`), completion status and each answer (`cmi.interactions.*`) are sent to the LMS through the SCORM 1.2 API.
+When a learner submits the quiz, it is graded automatically and the result is sent to the LMS through the SCORM 1.2 API (see [Grading](#grading)).
 
 | Option       | Default           | Description                                                                                                                                |
 | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -367,11 +368,22 @@ Quiz format:
 - `## Question title`: starts a question. The lines below it (until the choices) are the question text (`**bold**`, `*italic*`, `` `code` `` are supported).
 - `- [ ] A. choice`: a choice labeled with an uppercase letter. Mark the correct one with `[x]`.
 - Each question needs 2 or more choices and exactly 1 correct answer. Labels must not be duplicated in a question.
+- `## Question title [5点]` (or `[5pt]`, `[5 points]`, full-width `［5点］` too): the points of the question (positive number, decimals allowed). Without it, the question is worth 1 point. The suffix is not shown in the title.
+- Front matter (optional, at the very top, between `---` lines, written as `key: value`):
+
+| Key                                          | Default | Description                                                                                                    |
+| -------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `passing_score` (aliases `pass_score`, `mastery_score`, `合格点`) | none    | Passing score (0-100, on the 100-point scale). When set, the result is `passed` / `failed` and it is written to the manifest as `adlcp:masteryscore` |
+| `show_answers` (alias `正解表示`)                    | `true`  | Show the correct answer of wrong questions after submission (`true` / `false`). Correct/incorrect is always shown |
 
 ```markdown
+---
+passing_score: 60
+show_answers: true
+---
 # Python basics
 
-## What is a variable?
+## What is a variable? [2点]
 A mechanism to **store** a value.
 - [ ] A. A function
 - [x] B. A named storage area
@@ -383,6 +395,23 @@ A mechanism to **store** a value.
 
 - If a file does not follow the format, an error is logged and that file is skipped (other files are still converted).
 - At startup, a package is rebuilt only when the quiz is newer than it by more than `--diff-sec` seconds. While watching (`--watch`), it is rebuilt whenever the quiz is newer.
+
+###### Grading
+
+- The quiz can be submitted only after all questions are answered. Score = earned points / total points x 100 (rounded to 2 decimals). In the example above (2 + 1 = 3 points), answering only the first question correctly gives 66.67.
+- After submission, each question is marked correct / incorrect (with the correct answer when `show_answers` is `true`), and the score, points and pass/fail are shown. The answers can no longer be changed.
+- Data sent to the LMS (SCORM 1.2):
+
+| Element                                                        | Value                                                                                   |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `cmi.core.score.raw` / `score.min` / `score.max`               | Score (0-100) / `0` / `100`                                                             |
+| `cmi.core.lesson_status`                                       | `incomplete` when opened; after submission `passed` / `failed` with `passing_score`, otherwise `completed` |
+| `cmi.interactions.N.*`                                         | Per question: `id`, `time`, `type` (`choice`), `correct_responses.0.pattern`, `weighting` (points), `student_response`, `result` (`correct` / `wrong`), `latency` |
+| `cmi.suspend_data`                                             | The submitted answers. When the learner opens the same attempt again, the result is shown instead of a new quiz |
+| `cmi.core.session_time`, `cmi.core.exit`                       | Sent when the page is closed, followed by `LMSFinish`                                   |
+
+- In Moodle, keep the SCORM activity's maximum grade at 100 and set "Grading method" to "Highest grade" (the score is reported on a 100-point scale). To allow retries, set the number of attempts in the activity settings: each new attempt starts with an empty quiz.
+- Without an LMS (opening `index.html` directly in a browser), the quiz is still graded and the result is shown, but nothing is saved.
 
 
 ### single file conversion (legacy subcommand)

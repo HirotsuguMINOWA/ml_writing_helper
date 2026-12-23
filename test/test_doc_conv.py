@@ -153,6 +153,50 @@ def test_parse_quiz_requires_one_correct_answer() -> None:
         parse_quiz("## 問題\n問い\n- [ ] A. いいえ\n- [ ] B. はい\n")
 
 
+def test_parse_quiz_points_and_settings() -> None:
+    quiz = parse_quiz(
+        "---\npassing_score: 60\nshow_answers: false\n---\n# T\n\n"
+        "## Q1 [3点]\n- [x] A. a\n- [ ] B. b\n\n"
+        "## Q2 [2.5 pt]\n- [ ] A. a\n- [x] B. b\n\n"
+        "## Q3\n- [x] A. a\n- [ ] B. b\n"
+    )
+    assert quiz["title"] == "T"
+    assert quiz["passing_score"] == 60
+    assert quiz["show_answers"] is False
+    assert [(q["title"], q["points"]) for q in quiz["questions"]] == [("Q1", 3), ("Q2", 2.5), ("Q3", 1)]
+
+
+def test_parse_quiz_defaults_and_errors() -> None:
+    quiz = parse_quiz("## Q\n- [x] A. a\n- [ ] B. b\n")
+    assert quiz["passing_score"] is None and quiz["show_answers"] is True
+    with pytest.raises(Scorm12Error, match="合格点"):
+        parse_quiz("---\npassing_score: 120\n---\n## Q\n- [x] A. a\n- [ ] B. b\n")
+    with pytest.raises(Scorm12Error, match="閉じられていません"):
+        parse_quiz("---\npassing_score: 60\n")
+    with pytest.raises(Scorm12Error, match="--- で閉じて"):
+        parse_quiz("---\npassing_score: 60\n## Q\n- [x] A. a\n- [ ] B. b\n")
+    with pytest.raises(Scorm12Error, match="配点"):
+        parse_quiz("## Q [0点]\n- [x] A. a\n- [ ] B. b\n")
+    with pytest.raises(Scorm12Error, match="6行目"):
+        parse_quiz("---\npassing_score: 60\n---\n## Q\n- [x] A. a\n- [x]B\n")
+
+
+def test_scorm12_manifest_mastery_score(tmp_path: Path) -> None:
+    source = tmp_path / "quiz.md"
+    source.write_text("---\n合格点: 70\n---\n## Q\n- [x] A. a\n- [ ] B. b\n", encoding="utf-8")
+    output = build_scorm12_package(source, tmp_path / "quiz.zip")
+    with zipfile.ZipFile(output) as package:
+        manifest = ET.fromstring(package.read("imsmanifest.xml"))
+        page = package.read("index.html").decode("utf-8")
+    mastery = manifest.find(".//{http://www.adlnet.org/xsd/adlcp_rootv1p2}masteryscore")
+    assert mastery is not None and mastery.text == "70"
+    for key in ("cmi.core.score.min", "cmi.core.score.max", "correct_responses.0.pattern", "cmi.suspend_data", "cmi.core.session_time"):
+        assert key in page
+    source.write_text("## Q\n- [x] A. a\n- [ ] B. b\n", encoding="utf-8")
+    with zipfile.ZipFile(build_scorm12_package(source, tmp_path / "quiz2.zip")) as package:
+        assert b"masteryscore" not in package.read("imsmanifest.xml")
+
+
 def test_browser_html_keeps_mermaid_block(tmp_path: Path) -> None:
     conv = DocConverter(tmp_path, tmp_path, output_formats=["html"])
     html = conv.build_browser_html("# T\n\n```mermaid\ngraph TD; A-->B\n```\n</script>")
