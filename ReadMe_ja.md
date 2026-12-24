@@ -38,6 +38,20 @@ GitHub Actions では、Python 3.12 および 3.13 向けに Linux x86_64、Wind
 AMD64、macOS x86_64 および arm64 の wheel をビルドします。macOS の wheel は、
 Intel と Apple Silicon のネイティブランナーで個別にビルドします。
 
+### バージョン
+
+バージョンはコードを最後に変更した日付 (`YYYY.MM.DD`) で、`VERSION.txt` に保存されます。
+ビルドやインストール (`pip install .`、`python -m build`) は、このファイルを読み込むだけです。
+
+`src/`、`pyproject.toml`、`build_backend.py` のいずれかを変更するコミットでは、git フック
+`.githooks/pre-commit` が `VERSION.txt` を更新し、そのコミットに含めます。クローンごとに 1 回、有効化してください。
+
+```bash
+git config core.hooksPath .githooks
+```
+
+同じ日のコミットは同じバージョンになります。
+
 ## CI / CD (GitHub Actions)
 
 `.github/workflows/build.yml` ワークフローは、次の 3 つのジョブを実行します。

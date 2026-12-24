@@ -38,6 +38,20 @@ GitHub Actions builds Python 3.12 and 3.13 wheels for Linux x86_64, Windows
 AMD64, and macOS x86_64 and arm64. The macOS wheels are built on separate
 native Intel and Apple Silicon runners.
 
+### Version
+
+The version is the date (`YYYY.MM.DD`) on which the code was last changed, stored in `VERSION.txt`.
+Building or installing (`pip install .`, `python -m build`) only reads this file.
+
+The git hook `.githooks/pre-commit` updates `VERSION.txt` and adds it to the commit when the commit
+changes `src/`, `pyproject.toml` or `build_backend.py`. Enable it once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Commits made on the same day share the same version.
+
 ## CI / CD (GitHub Actions)
 
 The `.github/workflows/build.yml` workflow runs three jobs:

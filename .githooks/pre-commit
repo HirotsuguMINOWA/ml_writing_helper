@@ -1,0 +1,13 @@
+#!/bin/sh
+# Set VERSION.txt to today's date (calver) when the commit changes the package code.
+# Enable once per clone: git config core.hooksPath .githooks
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+# Nothing that ends up in the package is staged: keep the current version.
+if git diff --cached --quiet -- src pyproject.toml build_backend.py; then
+    exit 0
+fi
+
+date +%Y.%m.%d > VERSION.txt
+git add VERSION.txt
