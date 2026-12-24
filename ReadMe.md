@@ -307,6 +307,10 @@ json task keys (`"type": "doc_conv"`):
   - pandoc HTML: MathJax (`--mathjax` is passed to pandoc automatically; viewing needs an internet connection)
   - pandoc PDF: LaTeX / pandoc DOCX: Word equations
 - Existing local images referenced from Markdown (inline or reference-style image syntax, or `<img src="img.png">`, relative to the .md file) are embedded as data URIs in HTML output and playwright PDF. Remote URLs, missing files and images in code are not embedded; missing local images produce a warning. Updating an image alone does not trigger a document rebuild; update the Markdown file to regenerate the output.
+- Line break only in PDF: write `<!-- pdf-br -->` in the Markdown where the line should break (e.g. `first half<!-- pdf-br -->second half`).
+  - It becomes a line break in PDF with every engine, also in table cells. Repeat it for more breaks; written as a paragraph of its own, it adds vertical space.
+  - In HTML / DOCX / EPUB it is removed: neither the directive nor the line break appears. Other Markdown viewers do not show it either, because it is an HTML comment.
+  - It is left as is inside code blocks and inline code. It has no effect in `.html` input.
 - Files in dst are not converted again when dst is inside src. Hidden files/folders and `node_modules` are skipped.
 - While watching, a file is converted when it is newer than its output.
 - If a tool is missing, a warning is shown and pandoc is used instead where possible.

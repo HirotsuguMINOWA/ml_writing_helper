@@ -32,6 +32,12 @@ from loguru import logger
 
 from ml_writing_helper.markdown_decoration_fixer import find_leftover_emphasis, pad_markdown_emphasis
 from ml_writing_helper.markdown_emphasis_checker import extract_output_text
+from ml_writing_helper.markdown_pdf_break import (
+    PANDOC_FILTER_LUA,
+    pdf_breaks_to_html,
+    pdf_breaks_to_pandoc,
+    strip_pdf_breaks,
+)
 
 DOC_OUTPUT_FORMATS: Final[tuple[str, ...]] = ("pdf", "html", "docx", "epub")
 DOC_ENGINES: Final[tuple[str, ...]] = ("auto", "pandoc", "playwright", "marp", "slidev")
@@ -315,6 +321,13 @@ def _default_header_tex() -> str:
     return str(path)
 
 
+@cache
+def _pdf_break_filter() -> str:
+    path = Path(tempfile.gettempdir()) / "ml_writing_helper_pdf_break.lua"
+    path.write_text(PANDOC_FILTER_LUA, encoding="utf-8")
+    return str(path)
+
+
 def _pandoc_pdf_args() -> list[str]:
     args = ["-t", "pdf", "--pdf-engine=lualatex"]
     if platform.system() == "Darwin":
@@ -548,6 +561,7 @@ class DocConverter:
             logger.error(f"pandoc is required to convert: {md_file}")
             return False
         markdown_text = self._read_md(md_file)
+        markdown_text = pdf_breaks_to_pandoc(markdown_text) if fmt == "pdf" else strip_pdf_breaks(markdown_text)
         cmd = [pandoc, "-", "--resource-path", str(md_file.parent)]
 
         if fmt == "pdf":
@@ -555,7 +569,7 @@ class DocConverter:
             if was_sanitized:
                 logger.warning(f"Replaced problematic Unicode emoji sequences before pandoc conversion: {md_file}")
             cmd.extend(_pandoc_pdf_args())
-            cmd.append("--no-highlight")
+            cmd.extend(["--no-highlight", "--lua-filter", _pdf_break_filter()])
             for header_file in self.header_files or (_default_header_tex(),):
                 cmd.extend(["-H", header_file])
         elif fmt == "html":
@@ -616,7 +630,7 @@ class DocConverter:
 
     def convert_to_html(self, md_file: Path, output_file: Path) -> bool:
         """MD → ブラウザ向け HTML（mermaid.js 等は CDN から読み込む）"""
-        md_text = rewrite_local_image_refs(self._read_md(md_file), md_file.parent)
+        md_text = rewrite_local_image_refs(strip_pdf_breaks(self._read_md(md_file)), md_file.parent)
         html = self.build_browser_html(md_text)
         output_file.write_text(html, encoding="utf-8")
         logger.info(f"[html-template] {md_file} -> {output_file}")
@@ -630,7 +644,7 @@ class DocConverter:
         from playwright.sync_api import sync_playwright
 
         # set_content() のページには base URL が無く相対パスの画像を読めないため、data URI で埋め込む
-        md_text = rewrite_local_image_refs(self._read_md(md_file), md_file.parent)
+        md_text = rewrite_local_image_refs(pdf_breaks_to_html(self._read_md(md_file)), md_file.parent)
         html = self.build_browser_html(md_text)
         with sync_playwright() as p:
             browser = p.chromium.launch()
@@ -647,7 +661,7 @@ class DocConverter:
 
     def convert_diagrams_with_chrome(self, md_file: Path, output_file: Path) -> bool:
         """Playwright が無い環境でも、ブラウザHTMLとChromeで図を含むPDFへ変換する。"""
-        md_text = rewrite_local_image_refs(self._read_md(md_file), md_file.parent)
+        md_text = rewrite_local_image_refs(pdf_breaks_to_html(self._read_md(md_file)), md_file.parent)
         html = self.build_browser_html(md_text)
         temp_html: Path | None = None
         try:
@@ -704,6 +718,10 @@ class DocConverter:
         header_text = self._load_marp_header_text()
         original_text = md_file.read_text(encoding="utf-8")
         source_text = self._read_md(md_file)
+        if fmt == "pdf":
+            source_text = pdf_breaks_to_html(source_text, newline_is_break=True)
+        else:
+            source_text = strip_pdf_breaks(source_text)
         marp_text = self._inject_marp_header(source_text, header_text) if header_text else source_text
         if fmt == "html":
             marp_text = rewrite_local_image_refs(marp_text, md_file.parent)
@@ -733,7 +751,7 @@ class DocConverter:
         if slidev is None:
             logger.warning(f"slidev unavailable; falling back to pandoc: {md_file}")
             return self.convert_with_pandoc(md_file, output_file, "pdf")
-        source_text = self._read_md(md_file)
+        source_text = pdf_breaks_to_html(self._read_md(md_file))
         temp_md: Path | None = None
         slidev_input = md_file
         try:
